@@ -20,7 +20,10 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
 
     @Override
     public void registerStompEndpoints(StompEndpointRegistry registry) {
-        // Matches SockJS URL used in lobby.js: SERVER_URL + '/wsjs'
+        // Raw STOMP for the Godot client.
+        registry.addEndpoint("/ws")
+                .setAllowedOriginPatterns("*");
+        // SockJS endpoint kept for the previous browser client: SERVER_URL + '/wsjs'
         registry.addEndpoint("/wsjs")
                 .setAllowedOriginPatterns("*")
                 .withSockJS();

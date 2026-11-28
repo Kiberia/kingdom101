@@ -29,7 +29,7 @@ import org.springframework.stereotype.Service;
  * ignored (FIFO). Otherwise pairing uses an Elo window that widens with wait time.
  *
  * room-assign payload:
- * { roomId, players: [{playerId, name, playerNumber}], minX, maxX, minY, maxY, cell, streamKey, vsBot }
+ * { roomId, players, minX, maxX, minY, maxY, cell, radius, speed, slowSpeed, fastSpeed, stepMs, streamKey, vsBot }
  */
 @Service
 public class LobbyService {
@@ -240,11 +240,7 @@ public class LobbyService {
         Map<String, Object> p1Msg = new HashMap<>();
         p1Msg.put("roomId", roomId);
         p1Msg.put("players", playerPayload);
-        p1Msg.put("minX", FieldRules.MIN_X);
-        p1Msg.put("maxX", FieldRules.MAX_X);
-        p1Msg.put("minY", FieldRules.MIN_Y);
-        p1Msg.put("maxY", FieldRules.MAX_Y);
-        p1Msg.put("cell", FieldRules.CELL);
+        putField(p1Msg);
         p1Msg.put("streamKey", room.getPlayer1SecretKey());
         p1Msg.put("vsBot", vsBot);
         messaging.convertAndSend("/topic/room-assign/" + p1.getPlayerId(), p1Msg);
@@ -253,17 +249,27 @@ public class LobbyService {
             Map<String, Object> p2Msg = new HashMap<>();
             p2Msg.put("roomId", roomId);
             p2Msg.put("players", playerPayload);
-            p2Msg.put("minX", FieldRules.MIN_X);
-            p2Msg.put("maxX", FieldRules.MAX_X);
-            p2Msg.put("minY", FieldRules.MIN_Y);
-            p2Msg.put("maxY", FieldRules.MAX_Y);
-            p2Msg.put("cell", FieldRules.CELL);
+            putField(p2Msg);
             p2Msg.put("streamKey", room.getPlayer2SecretKey());
             p2Msg.put("vsBot", false);
             messaging.convertAndSend("/topic/room-assign/" + p2.getPlayerId(), p2Msg);
         }
 
         roomService.startRoom(room);
+    }
+
+    /** Field numbers from {@link FieldRules}. The client draws from these, not from its own constants. */
+    private static void putField(Map<String, Object> msg) {
+        msg.put("minX", FieldRules.MIN_X);
+        msg.put("maxX", FieldRules.MAX_X);
+        msg.put("minY", FieldRules.MIN_Y);
+        msg.put("maxY", FieldRules.MAX_Y);
+        msg.put("cell", FieldRules.CELL);
+        msg.put("radius", FieldRules.RADIUS);
+        msg.put("speed", FieldRules.SPEED);
+        msg.put("slowSpeed", FieldRules.SLOW_SPEED);
+        msg.put("fastSpeed", FieldRules.FAST_SPEED);
+        msg.put("stepMs", FieldRules.STEP_MS);
     }
 
     static final class PlayerEntry {

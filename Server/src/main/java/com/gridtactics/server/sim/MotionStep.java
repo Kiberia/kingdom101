@@ -3,16 +3,14 @@ package com.gridtactics.server.sim;
 import com.gridtactics.server.model.Circle;
 import com.gridtactics.server.model.Removal;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
 
 /**
- * Moves every circle one step of {@link FieldRules#STEP} along its line and resolves contacts
- * inside that step. Overlap tests only look at a square and the squares that share a side or a corner with it.
- * The list must be mutable. Circles that collide or reach their destination are removed from it.
+ * Moves every circle along its line and resolves contacts inside that motion.
+ * Two circles are removed together at the moment their centers are one diameter apart.
+ * The list must be mutable. Circles that reach their destination are removed too.
  */
 public final class MotionStep {
 
@@ -22,13 +20,19 @@ public final class MotionStep {
     }
 
     public static List<Removal> advance(List<Circle> circles) {
+        return advance(circles, 1);
+    }
+
+    /** @param steps how many {@link FieldRules#STEP} lengths to travel. {@code 0.5} is half a step. */
+    public static List<Removal> advance(List<Circle> circles, double steps) {
         List<Removal> removed = new ArrayList<>();
-        if (circles.isEmpty()) {
+        if (circles.isEmpty() || steps <= EPS) {
             return removed;
         }
 
-        double remaining = 1;
-        for (int guard = 0; guard < 64 && remaining > EPS && !circles.isEmpty(); guard++) {
+        double remaining = steps;
+        int guardLimit = 64 + (int) Math.ceil(steps) * 8;
+        for (int guard = 0; guard < guardLimit && remaining > EPS && !circles.isEmpty(); guard++) {
             double hit = earliestCollision(circles);
             double leave = earliestArrival(circles);
             double event = Math.min(hit, leave);
@@ -90,29 +94,13 @@ public final class MotionStep {
         return along >= dx * dx + dy * dy - 1e-12;
     }
 
-    /**
-     * Soonest fraction of a step at which two circles in neighboring squares touch.
-     * A pair whose squares do not touch is skipped.
-     */
+    /** Soonest {@code t >= 0} at which any pair touches. Every pair is tested. */
     private static double earliestCollision(List<Circle> circles) {
-        Map<Long, List<Circle>> grid = grid(circles);
         double best = Double.POSITIVE_INFINITY;
-        for (Circle circle : circles) {
-            int cx = cell(circle.getX());
-            int cy = cell(circle.getY());
-            for (int ox = -1; ox <= 1; ox++) {
-                for (int oy = -1; oy <= 1; oy++) {
-                    List<Circle> bucket = grid.get(key(cx + ox, cy + oy));
-                    if (bucket == null) {
-                        continue;
-                    }
-                    for (Circle other : bucket) {
-                        if (circle.getId().compareTo(other.getId()) >= 0) {
-                            continue;
-                        }
-                        best = Math.min(best, collisionTime(circle, other));
-                    }
-                }
+        for (int i = 0; i < circles.size(); i++) {
+            Circle circle = circles.get(i);
+            for (int j = i + 1; j < circles.size(); j++) {
+                best = Math.min(best, collisionTime(circle, circles.get(j)));
             }
         }
         return best;
@@ -123,10 +111,18 @@ public final class MotionStep {
      * Overlap is {@code 0}. Separating or parallel misses are infinity.
      */
     static double collisionTime(Circle a, Circle b) {
+        return collisionTime(a, b, a.getVx(), a.getVy(), b.getVx(), b.getVy());
+    }
+
+    /**
+     * Soonest {@code t >= 0} at which the two circles touch, using the given velocities
+     * instead of the ones stored on the circles.
+     */
+    private static double collisionTime(Circle a, Circle b, double avx, double avy, double bvx, double bvy) {
         double dx = b.getX() - a.getX();
         double dy = b.getY() - a.getY();
-        double dvx = b.getVx() - a.getVx();
-        double dvy = b.getVy() - a.getVy();
+        double dvx = bvx - avx;
+        double dvy = bvy - avy;
         double radius = a.getRadius() + b.getRadius();
         double c = dx * dx + dy * dy - radius * radius;
         double bb = 2 * (dx * dvx + dy * dvy);
@@ -166,44 +162,19 @@ public final class MotionStep {
         return distance / FieldRules.STEP;
     }
 
-    private static Map<Long, List<Circle>> grid(List<Circle> circles) {
-        Map<Long, List<Circle>> grid = new HashMap<>();
-        for (Circle circle : circles) {
-            long cellKey = key(cell(circle.getX()), cell(circle.getY()));
-            grid.computeIfAbsent(cellKey, ignored -> new ArrayList<>()).add(circle);
-        }
-        return grid;
-    }
-
     static int cell(double position) {
         return (int) Math.floor(position / FieldRules.CELL);
     }
 
-    private static long key(int cx, int cy) {
-        return ((long) cx << 32) ^ (cy & 0xffffffffL);
-    }
-
     private static void removeCollisions(List<Circle> circles, List<Removal> removed) {
-        Map<Long, List<Circle>> grid = grid(circles);
         Set<String> hit = new HashSet<>();
-        for (Circle circle : circles) {
-            int cx = cell(circle.getX());
-            int cy = cell(circle.getY());
-            for (int ox = -1; ox <= 1; ox++) {
-                for (int oy = -1; oy <= 1; oy++) {
-                    List<Circle> bucket = grid.get(key(cx + ox, cy + oy));
-                    if (bucket == null) {
-                        continue;
-                    }
-                    for (Circle other : bucket) {
-                        if (circle.getId().compareTo(other.getId()) >= 0) {
-                            continue;
-                        }
-                        if (overlaps(circle, other)) {
-                            hit.add(circle.getId());
-                            hit.add(other.getId());
-                        }
-                    }
+        for (int i = 0; i < circles.size(); i++) {
+            Circle circle = circles.get(i);
+            for (int j = i + 1; j < circles.size(); j++) {
+                Circle other = circles.get(j);
+                if (overlaps(circle, other)) {
+                    hit.add(circle.getId());
+                    hit.add(other.getId());
                 }
             }
         }
@@ -238,6 +209,13 @@ public final class MotionStep {
                     circle.getX(), circle.getY()));
             return true;
         });
+    }
+
+    /** Removes circles that already overlap. Used when a card releases people onto an occupied rail. */
+    public static List<Removal> resolveOverlaps(List<Circle> circles) {
+        List<Removal> removed = new ArrayList<>();
+        removeCollisions(circles, removed);
+        return removed;
     }
 
     private static void removeIds(List<Circle> circles, Set<String> ids, List<Removal> removed, String reason) {

@@ -1,52 +1,125 @@
 # Match protocol
 
-Matchmaking is unchanged: the client sends `/app/join` and `/app/queue/ping`. The server replies on `/topic/room-assign/{playerId}`.
+Two players. The client sends intent. The server owns the cards, the units, and the damage.
+
+Matchmaking is unchanged: the client sends `/app/join` and `/app/queue/ping`. The server replies on `/topic/room-assign/{playerId}`. `"vsBot": true` on join starts a match against a bot. The bot is player 2. On its turn it waits a random time from 3 to 7 seconds, then plays one random legal card from its hand. If the hand has none, it draws one card and plays it when that card is legal. If it still has no legal card, the turn passes. The wait is shown as `turnDeadlineMs`. The bot does not draw a second card on that turn.
 
 ```json
 {
   "roomId": "room_ab12cd34",
   "players": [{ "playerId": "p", "name": "ada", "playerNumber": 1 }],
   "minX": 0,
-  "maxX": 5,
+  "maxX": 25,
   "minY": -3,
   "maxY": 3,
   "cell": 0.5,
+  "radius": 0.05,
+  "speed": 1.25,
+  "slowSpeed": 0.75,
+  "fastSpeed": 3.75,
+  "stepMs": 500,
   "streamKey": "secret",
   "vsBot": false
 }
+
+The client draws the field from these numbers. It does not keep its own copy of the width or the paces.
 ```
 
-Player 1 is at (0, 0). Player 2 is at (5, 0). A unit is a circle of radius 0.05. It moves in a straight line from point A to point B.
+Sockets: SockJS stays on `/wsjs`. Godot connects to the raw WebSocket `/ws` and speaks STOMP. After subscribing to `/topic/room/{roomId}/{streamKey}`, the client sends `/app/sync` so a snapshot that raced the subscription is sent again.
 
-- Player 1: A is `(0, ay)` and B is `(5, by)`. `ay` and `by` are chosen independently in [-3, 3].
-- Player 2: A is `(5, ay)` and B is `(0, by)`, with the same y range.
+## Cards
 
-Each server step moves the center 0.05 toward B, then publishes coordinates on `/topic/room/{roomId}/{streamKey}`. The field is split into squares of 0.5. A circle is compared only with circles in its own square and the eight squares that touch it.
+One 36-card deck, defined in `shared/cards.json`. Four colors: `yellow`, `green`, `blue`, `red`. Nine ranks. A card's `units` value is how many people it releases.
 
-If two circles touch, both are removed (`collision`). A circle that reaches B is removed (`exit`). The side that still has a circle when the other has none wins. If both sides lose their last circles on the same step, the match is a draw.
+The 36 cards are one shared deck. Each player is dealt 4 cards, and the other 28 stay in that deck. Player 1 goes first. A legal card matches the top discard's color or rank. A queen is always legal. The first card of the match may be any card in hand.
 
-Each message is a full snapshot. Replace local circles with `units`. `removed` is only what disappeared on that step. `vx` and `vy` are the displacement of one full step.
+As soon as one hand is empty while the other still has cards, the round closes (`notice` is `truce`, `roundClosed` is true), even if the shared deck still has cards. The cards left in the other hand are spent: half of their possible damage (the sum of their `units`, integer-divided by 2) goes to the player who held them. The shared deck is discarded and deals no damage. Units run at `3.75` per second, and neither player may play or draw (`round_closed`) until the field is empty. If the field is already empty when the round closes, one snapshot with `notice` `truce` is still sent before the next deal. Once no units are left, a new round is dealt from a fresh 36-card deck (`notice` is `round`). Damage from the closed round carries over. If the half damage reaches 101, the match ends at once.
+
+When the deck is empty and neither player has a legal card, but both hands still have cards, units rush at `3.75` per second (`notice` is `rush`). Once none are left on the field, a new round is dealt the same way. Damage carries over.
+
+## Play
+
+`/app/play`
+
+```json
+{ "roomId": "room_ab12cd34", "playerId": "p", "streamKey": "secret", "color": "yellow", "rank": "6" }
+```
+
+The server looks for that color and rank in the player's hand. A card that is only in the deck is rejected. A legal play moves the card onto the discard and spawns that many units for the player who played it. A queen also sends `"orderColor": "green"`.
+
+Two ranks have an effect on top of that (`opponentDraws` and `skipsOpponent` in `shared/cards.json`):
+
+- A `7` makes the opponent take the top two cards of the shared deck into their hand, or as many as are left. The turn then passes to them as usual (`notice` is `seven`). These cards do not count as their one draw for the turn.
+- An `ace` makes the opponent skip their next turn: the player who played it moves again, with a fresh turn and candle (`notice` is `ace`).
+
+- A `6` must be covered (`mustCover`). The player who played it keeps the turn, with a fresh candle, and must play again: a card of the six's color or another six (`notice` is `six`, snapshot field `mustCover` is true). While covering, a player with no legal card draws from the shared deck one card at a time, as many as it takes; the one-draw limit does not apply. Drawing while a legal card is in hand is rejected with `must_play`, so a drawn card that fits has to be played. When the candle burns out, the server draws until a card fits and plays it. A six covered by another six must be covered again. A cover that is a `7`, an `ace`, or the red `king` has its own effect. A player whose hand is empty after a six still has to cover it, so the round does not close until they do. If the deck runs out and nothing fits, the turn passes (`notice` is `passed`).
+
+- A `queen` orders the color of the next card (`ordersColor`). The play must carry `"orderColor"`, one of the four colors; without it the play is rejected with `choose_color`. A queen may be played on any card, including an ordered color and a six that must be covered. After it, the next card must be of the ordered color or another queen (`notice` is `queen`, snapshot field `orderedColor` holds the color). The next card played clears the order. The bot orders the color it holds most of.
+
+One card has its own effect (`cardEffects` in `shared/cards.json`): the red `king` makes the opponent take the top five cards of the shared deck, or as many as are left, and the turn passes to them as usual (`notice` is `red_king`). Like the seven, these cards do not count as their one draw. Other kings have no effect.
+
+No other card has an effect.
+
+`/app/draw`
+
+```json
+{ "roomId": "room_ab12cd34", "playerId": "p", "streamKey": "secret" }
+```
+
+Moves the top card of the shared deck into their hand. It does not spawn units, does not end the turn, and does not move `turnDeadlineMs`. A second draw in the same turn is `already_drew`. The snapshot field `drew` is true after that one card.
+
+The player whose turn it is has 20 seconds (`turnSeconds` in `shared/cards.json`). The snapshot carries `turnDeadlineMs`, a unix epoch millisecond. If they have not played when that moment arrives, they take the top card of their deck only when they have not drawn yet, and the turn passes (`notice` is `timeout`). If their hand has no legal card and they have already drawn or the deck is empty, the turn passes at once (`notice` is `passed`). Units keep walking through the candle.
+
+Rejected actions come back as `{ "error": "missing_card" }` on the player's room topic. Codes: `not_your_turn`, `unknown_card`, `missing_card`, `illegal_card`, `empty_deck`, `already_drew`, `must_play`, `choose_color`, `round_closed`, `match_over`.
+
+## Units
+
+Player 1's people run in a straight line from `(0, ay)` to `(5, by)`. Player 2's run from `(5, ay)` to `(0, by)`. `ay` and `by` are in `[-3, 3]`. People from one card keep their order, so they do not cross each other. The two players' paths still cross. A unit is a circle of radius 0.05. Touching circles are both removed (`collision`) and deal no damage.
+
+A played card releases its people at that moment. For the first 10 seconds of a turn they walk at `0.75` per second, then at `1.25`. The opponent's thinking does not stop them. Every `stepMs` (`500`) the server moves them by half a second of their current pace. A player with no legal card passes the turn once they have taken their one card or the deck is empty (`notice` is `passed`). Nobody gets an extra step for that. A card still in the deck is drawn into the hand first, at most once per turn; it cannot be played from the deck. A unit that reaches the other player's wall is removed (`exit`) and deals 1 damage to the player who owns that wall. Damage of 101 loses the match. If neither player can play and no units are left on the field, the player who took more damage loses; equal damage is a draw.
+
+Each message is a full snapshot for one player. `hand` is only that player's cards. `deck` is how many cards remain in the shared deck, not the cards themselves. The opponent's hand is a count.
 
 ```json
 {
   "phase": "BATTLE",
   "step": 3,
+  "turn": 1,
+  "you": 1,
+  "yourTurn": true,
+  "canPlay": true,
+  "mustCover": false,
+  "damage1": 0,
+  "damage2": 1,
+  "losingDamage": 101,
+  "hand": [{ "color": "yellow", "rank": "6", "units": 6 }],
+  "deck": 28,
+  "opponentHand": 5,
+  "opponentDeck": 12,
+  "discard": { "color": "blue", "rank": "king", "units": 4 },
+  "orderedColor": null,
+  "notice": "played",
   "minX": 0,
-  "maxX": 5,
+  "maxX": 25,
   "minY": -3,
   "maxY": 3,
   "cell": 0.5,
+  "radius": 0.05,
+  "speed": 1.25,
+  "slowSpeed": 0.75,
+  "fastSpeed": 3.75,
+  "stepMs": 500,
   "units": [
-    { "id": "p1-1", "player": 1, "radius": 0.05, "x": 0.15, "y": 0.4, "vx": 0.05, "vy": 0.0, "destX": 5, "destY": 1.2 }
+    { "id": "p1-1", "player": 1, "color": "yellow", "radius": 0.05, "x": 0, "y": 0.4, "vx": 0.05, "vy": 0.0, "destX": 25, "destY": 1.2 }
   ],
-  "removed": [
-    { "id": "p2-2", "player": 2, "reason": "collision", "x": 2.5, "y": 0.0 }
-  ],
+  "removed": [],
   "winner": null,
   "matchResult": null
 }
 ```
 
-`phase` is `BATTLE` or `GAMEOVER`. `winner` is `"1"`, `"2"`, or `"draw"`. On `GAMEOVER`, `matchResult` is `WIN`, `LOSS`, or `DRAW` for the player who holds that stream key. `wins`, `losses`, and `elo` are included when that player has an account.
+`removed` lists the units the server took off the field since the previous snapshot: `{ "id", "player", "reason", "x", "y" }`. `reason` is `collision` or `exit`, and `x`, `y` is the point where it happened. A unit missing from `units` is dead and never comes back. The client walks it to that point and only then erases it. Snapshots that follow a play, draw, or pass may carry an empty `removed`; that does not revive anyone.
 
-Field numbers live in `shared/field.json`.
+`phase` is `BATTLE` or `GAMEOVER`. `winner` is `"1"`, `"2"`, or `"draw"`. `notice` is `played`, `queen`, `six`, `seven`, `red_king`, `ace`, `drew`, `passed`, `timeout`, `truce`, `rush`, or `round`. On `GAMEOVER`, `matchResult` is `WIN`, `LOSS`, or `DRAW` for the player who holds that stream key.
+
+Field numbers live in `shared/field.json`. Card numbers live in `shared/cards.json`.

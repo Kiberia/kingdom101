@@ -1,7 +1,10 @@
 package com.gridtactics.server.model;
 
+import com.gridtactics.server.game.CardCatalog;
+import com.gridtactics.server.sim.FieldRules;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Random;
 
 public class RoomState {
 
@@ -20,9 +23,35 @@ public class RoomState {
     private boolean vsBot;
     private int botPlayerNumber;
 
+    private final List<Card> hand1 = new ArrayList<>();
+    private final List<Card> hand2 = new ArrayList<>();
+    private final List<Card> deck = new ArrayList<>();
+    private final List<Card> discard = new ArrayList<>();
+    private final Random random;
+    private int turn = 1;
+    private int round = 1;
+    private double baseSpeed = FieldRules.SPEED;
+    private double speed = FieldRules.SPEED;
+    private long turnStartedMs;
+    private int damage1;
+    private int damage2;
+    private int nextUnitSerial = 1;
+    private String notice = "";
+    private int turnToken;
+    private long turnDeadlineMs;
+    /** The player to move has already taken a card during this turn. */
+    private boolean drewThisTurn;
+    /** One player is out of cards. Nobody plays until the field clears and the next round starts. */
+    private boolean roundClosed;
+    /** The player to move has played a six and must cover it before the turn passes. */
+    private boolean mustCover;
+    /** The color a queen on top of the discard ordered. Null when the top card is not a queen. */
+    private String orderedColor;
+
     public RoomState(String roomId, List<PlayerInfo> players) {
         this.roomId = roomId;
         this.players = players;
+        this.random = new Random(roomId.hashCode());
     }
 
     public String getRoomId() {
@@ -116,5 +145,182 @@ public class RoomState {
             }
         }
         throw new IllegalArgumentException("No player " + number + " in " + roomId);
+    }
+
+    public List<Card> hand(int player) {
+        if (player == 1) {
+            return hand1;
+        }
+        if (player == 2) {
+            return hand2;
+        }
+        throw new IllegalArgumentException("No player " + player + " in " + roomId);
+    }
+
+    public List<Card> getDeck() {
+        return deck;
+    }
+
+    public List<Card> getDiscard() {
+        return discard;
+    }
+
+    public Card topDiscard() {
+        if (discard.isEmpty()) {
+            return null;
+        }
+        return discard.get(discard.size() - 1);
+    }
+
+    public Random getRandom() {
+        return random;
+    }
+
+    public int getTurn() {
+        return turn;
+    }
+
+    public void setTurn(int turn) {
+        this.turn = turn;
+    }
+
+    public int getRound() {
+        return round;
+    }
+
+    public void setRound(int round) {
+        this.round = round;
+    }
+
+    public double getSpeed() {
+        return speed;
+    }
+
+    public double getBaseSpeed() {
+        return baseSpeed;
+    }
+
+    public void setBaseSpeed(double baseSpeed) {
+        this.baseSpeed = baseSpeed;
+    }
+
+    public long getTurnStartedMs() {
+        return turnStartedMs;
+    }
+
+    /** A new turn. The first {@link CardCatalog#SLOW_MS} use the slow pace. */
+    public void beginTurn(long now) {
+        turnStartedMs = now;
+        drewThisTurn = false;
+        refreshPace(now);
+    }
+
+    public boolean isDrewThisTurn() {
+        return drewThisTurn;
+    }
+
+    public void setDrewThisTurn(boolean drewThisTurn) {
+        this.drewThisTurn = drewThisTurn;
+    }
+
+    public String getOrderedColor() {
+        return orderedColor;
+    }
+
+    public void setOrderedColor(String orderedColor) {
+        this.orderedColor = orderedColor;
+    }
+
+    public boolean isMustCover() {
+        return mustCover;
+    }
+
+    public void setMustCover(boolean mustCover) {
+        this.mustCover = mustCover;
+    }
+
+    public boolean isRoundClosed() {
+        return roundClosed;
+    }
+
+    public void setRoundClosed(boolean roundClosed) {
+        this.roundClosed = roundClosed;
+    }
+
+    /** Slow pace for the opening of a turn, the normal pace after that, and the fast pace once it is set. */
+    public void refreshPace(long now) {
+        if (roundClosed || baseSpeed == FieldRules.FAST_SPEED) {
+            speed = baseSpeed;
+            return;
+        }
+        boolean slow = now - turnStartedMs < CardCatalog.SLOW_MS;
+        speed = slow ? FieldRules.SLOW_SPEED : baseSpeed;
+    }
+
+    public int getDamage1() {
+        return damage1;
+    }
+
+    public int getDamage2() {
+        return damage2;
+    }
+
+    public void setDamage1(int damage1) {
+        this.damage1 = damage1;
+    }
+
+    public void setDamage2(int damage2) {
+        this.damage2 = damage2;
+    }
+
+    public void addDamage(int player, int amount) {
+        if (player == 1) {
+            damage1 += amount;
+        } else if (player == 2) {
+            damage2 += amount;
+        } else {
+            throw new IllegalArgumentException("No player " + player + " in " + roomId);
+        }
+    }
+
+    public int nextUnitSerial() {
+        return nextUnitSerial++;
+    }
+
+    public String getNotice() {
+        return notice;
+    }
+
+    public void setNotice(String notice) {
+        this.notice = notice;
+    }
+
+    public int getTurnToken() {
+        return turnToken;
+    }
+
+    public int nextTurnToken() {
+        return ++turnToken;
+    }
+
+    public long getTurnDeadlineMs() {
+        return turnDeadlineMs;
+    }
+
+    public void setTurnDeadlineMs(long turnDeadlineMs) {
+        this.turnDeadlineMs = turnDeadlineMs;
+    }
+
+    public int authorize(String playerId, String streamKey) {
+        if (playerId == null || streamKey == null || streamKey.isEmpty()) {
+            return -1;
+        }
+        for (PlayerInfo info : players) {
+            String key = info.getPlayerNumber() == 1 ? player1SecretKey : player2SecretKey;
+            if (info.getPlayerId().equals(playerId) && streamKey.equals(key)) {
+                return info.getPlayerNumber();
+            }
+        }
+        return -1;
     }
 }

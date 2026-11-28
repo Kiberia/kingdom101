@@ -122,18 +122,26 @@ public final class MotionStepTest {
     private static void fieldFileMatchesRules() throws Exception {
         String json = Files.readString(Path.of("shared", "field.json"));
         contains(json, "\"minX\": 0");
-        contains(json, "\"maxX\": 5");
+        contains(json, "\"maxX\": 25");
         contains(json, "\"minY\": -3");
         contains(json, "\"maxY\": 3");
         contains(json, "\"radius\": 0.05");
         contains(json, "\"step\": 0.05");
+        contains(json, "\"speed\": 1.25");
+        contains(json, "\"slowSpeed\": 0.75");
+        contains(json, "\"fastSpeed\": 3.75");
         contains(json, "\"cell\": 0.5");
         contains(json, "\"unitsPerPlayer\": 4");
-        contains(json, "\"stepMs\": 100");
-        check(FieldRules.MIN_X == 0 && FieldRules.MAX_X == 5, "x");
+        contains(json, "\"stepMs\": 500");
+        check(FieldRules.MIN_X == 0 && FieldRules.MAX_X == 25, "x");
         check(FieldRules.MIN_Y == -3 && FieldRules.MAX_Y == 3, "y");
         check(FieldRules.RADIUS == 0.05, "radius");
         check(FieldRules.STEP == 0.05, "step");
+        check(FieldRules.SPEED == 1.25, "speed");
+        check(FieldRules.SLOW_SPEED == 0.75, "slow");
+        check(FieldRules.FAST_SPEED == 3.75, "fast");
+        check(FieldRules.STEP_MS == 500, "step ms");
+        check(Math.abs(FieldRules.STEP / (FieldRules.STEP_MS / 1000.0) - 0.1) < 1e-9, "one step per tick");
         check(FieldRules.CELL == 0.5, "cell");
         check(FieldRules.UNITS_PER_PLAYER == 4, "count");
     }

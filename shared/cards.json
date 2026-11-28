@@ -1,0 +1,20 @@
+{
+  "colors": ["yellow", "green", "blue", "red"],
+  "ranks": [
+    { "id": "6", "units": 6, "mustCover": true },
+    { "id": "7", "units": 7, "opponentDraws": 2 },
+    { "id": "8", "units": 8 },
+    { "id": "9", "units": 9 },
+    { "id": "10", "units": 10 },
+    { "id": "jack", "units": 2 },
+    { "id": "queen", "units": 3, "ordersColor": true },
+    { "id": "king", "units": 4 },
+    { "id": "ace", "units": 11, "skipsOpponent": true }
+  ],
+  "cardEffects": [
+    { "color": "red", "rank": "king", "opponentDraws": 5 }
+  ],
+  "handSize": 4,
+  "losingDamage": 101,
+  "turnSeconds": 20
+}
