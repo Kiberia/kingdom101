@@ -1,0 +1,58 @@
+# Kingdom101 game rules
+
+Canonical high-level rules. Numbers and card tables: `field.json`, `cards.json`. Wire format: `protocol.md`. Implementation brief: [`handoff.md`](../handoff.md). If code disagrees with this file, change the code (or update this file deliberately).
+
+## Match vs round
+
+- A **match** is a series of rounds. Damage accumulates toward **101**. At 101 (or more) that player loses the match.
+- A **round** is one deal from the shared 36-card deck: alternate turns, plays summon units, units fight, then the round closes.
+- Match `GAMEOVER` is only after lives/damage rules say so — not merely because the field emptied.
+
+### Match outcomes
+
+After a round is fully resolved (field empty, or truce damage already ended the match):
+
+| Situation | Result |
+|-----------|--------|
+| One player reached 101+ damage, the other did not | That other player wins |
+| Both reached 101+ in the same resolution | **Draw** |
+| Neither at 101+ | Deal the next round; damage carries over |
+
+## Turns
+
+- Players act **in alternating turns**. Only the player to move may play or draw (within draw rules).
+- Player 1 starts the round. There is no simultaneous card play.
+- Field units keep moving on the server tick while turns happen; card actions do not move units by themselves.
+
+## Cards
+
+- One **shared** deck of 36. Each player is dealt a hand (`HAND_SIZE`, currently 4). Play only from the hand.
+- A legal play matches the discard top by color or rank (first card of the round: any). Special ranks: six (must cover), seven / red king (opponent draws), ace (skip / extra turn), queen (order color). Details: `handoff.md` and `MatchFlow`.
+- Playing a card summons that card’s `units` onto the field (gates / paths: `UnitSpawner`).
+
+## Round close (truce)
+
+- When **one** player’s hand becomes empty, that player declares a **truce**. The opponent does not get another turn this round.
+- **Rebellion**: the opponent’s remaining hand is discarded and deals **half the sum of those cards’ `units`** (integer division) as damage **to that opponent**. The shared deck is discarded without damage.
+- Speed goes to fast resolve; no more plays/draws this round (`roundClosed`).
+- When the field is empty, deal the next round (unless the match already ended on damage).
+
+Truce does **not** require an empty deck — empty hand alone closes the round (`MatchFlow.truce`).
+
+## Combat
+
+- Opposing units that touch: both removed, no life damage.
+- Unit reaches the enemy wall (`exit`): **1** damage to the wall’s owner.
+- Same-side units from one card do not cross each other’s paths (`UnitSpawner` pairing).
+
+## Vocabulary
+
+| Term | Meaning |
+|------|---------|
+| Match | Fight to 101 damage |
+| Round | One deal / truce cycle |
+| Turn | One player’s action; players alternate |
+| Truce | Active player’s hand hit 0 |
+| Rebellion | Opponent’s leftover hand → half `units` damage to them |
+| Exit | Reach enemy wall → 1 damage |
+| Collision | Opposing touch → both die, no life damage |

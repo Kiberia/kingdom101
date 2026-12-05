@@ -245,7 +245,12 @@ public final class MatchFlow {
      * A unit that reaches the far wall deals 1 damage to that wall's owner.
      */
     public static void march(RoomState room) {
-        room.refreshPace(System.currentTimeMillis());
+        march(room, System.currentTimeMillis());
+    }
+
+    /** Same as {@link #march(RoomState)} with a clock (live wall time or a sim clock). */
+    public static void march(RoomState room, long now) {
+        room.refreshPace(now);
         double stepPerSecond = FieldRules.STEP / (FieldRules.STEP_MS / 1000.0);
         double steps = room.getSpeed() / stepPerSecond;
         List<Removal> removed = MotionStep.advance(room.getUnits(), steps);

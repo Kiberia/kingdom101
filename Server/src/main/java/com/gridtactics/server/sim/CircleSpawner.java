@@ -6,10 +6,9 @@ import java.util.List;
 import java.util.Random;
 
 /**
- * Player 1 units start on x = 0 and travel to x = 5.
- * Player 2 units start on x = 5 and travel to x = 0.
- * Both endpoints use a y in [{@link FieldRules#MIN_Y}, {@link FieldRules#MAX_Y}].
- * The room id picks the points, so the same room always opens the same way.
+ * Deterministic openings for {@code MotionStepTest} only.
+ * Live matches spawn through {@code UnitSpawner} when a card is played.
+ * Player 1 starts on {@link FieldRules#MIN_X}; player 2 on {@link FieldRules#MAX_X}.
  */
 public final class CircleSpawner {
 

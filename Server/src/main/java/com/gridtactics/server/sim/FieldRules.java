@@ -19,12 +19,12 @@ public final class FieldRules {
     public static final double SLOW_SPEED = 0.4;
     /** Pace when the round closes, or when the deck is empty and nobody can play. */
     public static final double FAST_SPEED = 1.8;
-    /** Squares used to limit collision checks to a cell and its neighbors. */
+    /** Kept in sync with {@code shared/field.json}; unused by the live sweep collider. */
     public static final double CELL = 0.5;
+    /** Used by {@link CircleSpawner} motion openings only. */
     public static final int UNITS_PER_PLAYER = 4;
     /** How often the field takes one {@link #STEP}. 500 ms at {@link #STEP} is 0.1 per second. */
     public static final long STEP_MS = 500;
-    /** Safety stop so a stuck field cannot tick forever. */
     /** Far enough for a unit to walk the full width at one {@link #STEP} per tick. */
     public static final int MAX_STEPS = 800;
 

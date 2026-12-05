@@ -25,3 +25,4 @@ mono_crash.*.json
 # *.pck
 .idea
 target/
+Server/.jdk/
