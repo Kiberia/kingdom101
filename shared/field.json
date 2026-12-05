@@ -10,5 +10,8 @@
   "fastSpeed": 1.8,
   "cell": 0.5,
   "unitsPerPlayer": 4,
-  "stepMs": 500
+  "stepMs": 500,
+  "gateY": [-2, 0, 2],
+  "waveGapMs": 500,
+  "spawnMode": "gates"
 }

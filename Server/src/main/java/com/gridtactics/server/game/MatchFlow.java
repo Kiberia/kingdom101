@@ -52,6 +52,7 @@ public final class MatchFlow {
         room.setDamage1(0);
         room.setDamage2(0);
         room.setRound(1);
+        room.setNextRoundStarter(1);
         redeal(room);
         room.setRemoved(List.of());
         room.setNotice("");
@@ -61,6 +62,7 @@ public final class MatchFlow {
      * Shuffle a fresh 36-card deck, deal {@link CardCatalog#HAND_SIZE} to each hand,
      * and leave the rest in the shared deck. Damage is kept, and so is {@code removed}:
      * the last units of the old round may have left the field on this very tick.
+     * The player who won the previous round opens; player 1 opens the first round.
      */
     public static void nextRound(RoomState room) {
         room.setRound(room.getRound() + 1);
@@ -74,7 +76,15 @@ public final class MatchFlow {
         room.getDeck().clear();
         room.getDiscard().clear();
         room.getUnits().clear();
-        room.setTurn(1);
+        room.getPendingSpawns().clear();
+        int starter = room.getNextRoundStarter();
+        if (starter != 1 && starter != 2) {
+            starter = 1;
+        }
+        room.setTurn(starter);
+        room.setRoundStarter(starter);
+        room.setDamage1AtRoundStart(room.getDamage1());
+        room.setDamage2AtRoundStart(room.getDamage2());
         room.setRoundClosed(false);
         room.setMustCover(false);
         room.setOrderedColor(null);
@@ -105,7 +115,11 @@ public final class MatchFlow {
         return null;
     }
 
-    /** One legal card from the hand, chosen at random. Null when the hand has none. */
+    /**
+     * One legal card for the bot / auto-play. Prefers seven and the red king, then ace, then six
+     * (only if it can be covered, or a six is the only legal play), then other ranks; queen last.
+     * Among several sixes, the color held most in hand is saved for last. Null when none legal.
+     */
     public static Card randomLegal(RoomState room, int player) {
         List<Card> legal = new ArrayList<>();
         for (Card card : room.hand(player)) {
@@ -116,11 +130,117 @@ public final class MatchFlow {
         if (legal.isEmpty()) {
             return null;
         }
-        return legal.get(room.getRandom().nextInt(legal.size()));
+        List<Card> candidates = new ArrayList<>();
+        for (Card card : legal) {
+            if (CardCatalog.mustCover(card) && !canCoverSix(room, player, card)) {
+                continue;
+            }
+            candidates.add(card);
+        }
+        if (candidates.isEmpty()) {
+            candidates.addAll(legal);
+        }
+        int best = Integer.MAX_VALUE;
+        List<Card> tier = new ArrayList<>();
+        for (Card card : candidates) {
+            int priority = botPriority(card);
+            if (priority < best) {
+                best = priority;
+                tier.clear();
+                tier.add(card);
+            } else if (priority == best) {
+                tier.add(card);
+            }
+        }
+        if (best == 2) {
+            return rarestColorSix(room, player, tier);
+        }
+        return tier.get(room.getRandom().nextInt(tier.size()));
     }
 
-    /** The color a player who plays this queen orders: the one they hold most of. Ties go to catalog order. */
+    /**
+     * Bot play order (lower is sooner): seven / red king → ace → six → other → queen.
+     */
+    static int botPriority(Card card) {
+        if (CardCatalog.opponentDraws(card) > 0) {
+            return 0;
+        }
+        if (CardCatalog.skipsOpponent(card)) {
+            return 1;
+        }
+        if (CardCatalog.mustCover(card)) {
+            return 2;
+        }
+        if (CardCatalog.ordersColor(card)) {
+            return 4;
+        }
+        return 3;
+    }
+
+    /** Another six or a same-color card remains after this six would leave the hand. */
+    static boolean canCoverSix(RoomState room, int player, Card six) {
+        for (Card card : room.hand(player)) {
+            if (card == six) {
+                continue;
+            }
+            if ("6".equals(card.rank()) || card.color().equals(six.color())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Among sixes, play the color held least first so the majority color is last. */
+    private static Card rarestColorSix(RoomState room, int player, List<Card> sixes) {
+        int bestCount = Integer.MAX_VALUE;
+        List<Card> rarest = new ArrayList<>();
+        for (Card six : sixes) {
+            int count = 0;
+            for (Card card : room.hand(player)) {
+                if (six.color().equals(card.color())) {
+                    count++;
+                }
+            }
+            if (count < bestCount) {
+                bestCount = count;
+                rarest.clear();
+                rarest.add(six);
+            } else if (count == bestCount) {
+                rarest.add(six);
+            }
+        }
+        return rarest.get(room.getRandom().nextInt(rarest.size()));
+    }
+
+    /**
+     * Color a queen orders for the bot: red if the hand holds the red king; else a seven's color;
+     * else an ace's color; else the color held most (ties go to catalog order).
+     */
     public static String favoriteColor(RoomState room, int player, Card played) {
+        String fromKing = null;
+        String fromSeven = null;
+        String fromAce = null;
+        for (Card card : room.hand(player)) {
+            if (card == played) {
+                continue;
+            }
+            if (fromKing == null && CardCatalog.hasCardEffect(card)) {
+                fromKing = card.color();
+            } else if (fromSeven == null && "7".equals(card.rank())) {
+                fromSeven = card.color();
+            } else if (fromAce == null && CardCatalog.skipsOpponent(card)) {
+                fromAce = card.color();
+            }
+        }
+        if (fromKing != null) {
+            return fromKing;
+        }
+        if (fromSeven != null) {
+            return fromSeven;
+        }
+        if (fromAce != null) {
+            return fromAce;
+        }
         String best = played.color();
         int bestCount = -1;
         for (String color : CardCatalog.COLORS) {
@@ -182,11 +302,10 @@ public final class MatchFlow {
         hand.remove(handIndex);
         room.getDiscard().add(taken);
         List<Circle> spawned = UnitSpawner.spawn(
+                room,
                 player,
                 taken.units(),
                 taken.color(),
-                room.getUnits(),
-                room.getRandom(),
                 who -> "p" + who + "-" + room.nextUnitSerial());
         room.getUnits().addAll(spawned);
         room.setRemoved(new ArrayList<>(MotionStep.resolveOverlaps(room.getUnits())));
@@ -253,11 +372,15 @@ public final class MatchFlow {
         room.refreshPace(now);
         double stepPerSecond = FieldRules.STEP / (FieldRules.STEP_MS / 1000.0);
         double steps = room.getSpeed() / stepPerSecond;
-        List<Removal> removed = MotionStep.advance(room.getUnits(), steps);
+        List<Removal> removed = new ArrayList<>(MotionStep.advance(room.getUnits(), steps));
         for (Removal removal : removed) {
             if (Removal.EXIT.equals(removal.reason())) {
                 room.addDamage(removal.player() == 1 ? 2 : 1, 1);
             }
+        }
+        room.setStep(room.getStep() + 1);
+        if (!UnitSpawner.releaseDue(room).isEmpty()) {
+            removed.addAll(MotionStep.resolveOverlaps(room.getUnits()));
         }
         if (room.getDamage1() >= CardCatalog.LOSING_DAMAGE) {
             finish(room, "2");
@@ -265,7 +388,6 @@ public final class MatchFlow {
             finish(room, "1");
         }
         room.setRemoved(removed);
-        room.setStep(room.getStep() + 1);
     }
 
     /**
@@ -349,7 +471,8 @@ public final class MatchFlow {
         if (empty1 == empty2) {
             return false;
         }
-        int holder = empty1 ? 2 : 1;
+        int emptier = empty1 ? 1 : 2;
+        int holder = emptier == 1 ? 2 : 1;
         int possible = 0;
         for (Card card : room.hand(holder)) {
             possible += card.units();
@@ -357,6 +480,7 @@ public final class MatchFlow {
         room.hand(holder).clear();
         room.getDeck().clear();
         room.addDamage(holder, possible / 2);
+        room.setNextRoundStarter(emptier);
         room.setRoundClosed(true);
         room.setBaseSpeed(FieldRules.FAST_SPEED);
         room.refreshPace(System.currentTimeMillis());
@@ -397,7 +521,26 @@ public final class MatchFlow {
         if (folded) {
             return;
         }
+        if (!room.isRoundClosed()) {
+            noteRushRoundWinner(room);
+        }
         nextRound(room);
+    }
+
+    /**
+     * No truce: the side that took less damage this round opens the next.
+     * Equal damage keeps the same opener.
+     */
+    private static void noteRushRoundWinner(RoomState room) {
+        int gained1 = room.getDamage1() - room.getDamage1AtRoundStart();
+        int gained2 = room.getDamage2() - room.getDamage2AtRoundStart();
+        if (gained1 < gained2) {
+            room.setNextRoundStarter(1);
+        } else if (gained2 < gained1) {
+            room.setNextRoundStarter(2);
+        } else {
+            room.setNextRoundStarter(room.getRoundStarter());
+        }
     }
 
     /**

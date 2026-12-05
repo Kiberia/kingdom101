@@ -2,7 +2,7 @@
 
 Two players. The client sends intent. The server owns the cards, the units, and the damage.
 
-Matchmaking is unchanged: the client sends `/app/join` and `/app/queue/ping`. The server replies on `/topic/room-assign/{playerId}`. `"vsBot": true` on join starts a match against a bot. The bot is player 2. On its turn it waits a random time from 3 to 7 seconds, then plays one random legal card from its hand. If the hand has none, it draws one card and plays it when that card is legal. If it still has no legal card, the turn passes. The wait is shown as `turnDeadlineMs`. The bot does not draw a second card on that turn.
+Matchmaking is unchanged: the client sends `/app/join` and `/app/queue/ping`. The server replies on `/topic/room-assign/{playerId}`. `"vsBot": true` on join starts a match against a bot. The bot is player 2. On its turn it waits a random time from 3 to 7 seconds, then plays one legal card from its hand with priority: seven or red king, then ace, then six (only when it can cover that six, or a six is the only legal play), then other ranks, queen last. Among several sixes it plays the color held least first. A queen orders red if the hand holds the red king, else a seven's color, else an ace's color, else the color held most. If the hand has no legal card, it draws one and plays when that card is legal. If it still has no legal card, the turn passes. The wait is shown as `turnDeadlineMs`. The bot does not draw a second card on that turn.
 
 ```json
 {
@@ -22,7 +22,7 @@ Matchmaking is unchanged: the client sends `/app/join` and `/app/queue/ping`. Th
   "vsBot": false
 }
 
-The client builds the field from these numbers. It does not keep its own copy of the width or the paces. Presentation is isometric 3D capsules; server collision stays a circle of `radius` on the 2D plane.
+The client builds the field from these numbers. It does not keep its own copy of the width or the paces. Presentation is isometric 3D capsules; server collision stays a circle of `radius` on the 2D plane. Assign and snapshots also carry `gateY`, `waveGapMs`, and `spawnMode` (`gates` or `wall`).
 ```
 
 Sockets: SockJS stays on `/wsjs`. Godot connects to the raw WebSocket `/ws` and speaks STOMP. After subscribing to `/topic/room/{roomId}/{streamKey}`, the client sends `/app/sync` so a snapshot that raced the subscription is sent again.
@@ -33,9 +33,9 @@ One 36-card deck, defined in `shared/cards.json`. Four colors: `yellow`, `green`
 
 The 36 cards are one shared deck. Each player is dealt 4 cards, and the other 28 stay in that deck. Player 1 goes first. A legal card matches the top discard's color or rank. A queen is always legal. The first card of the match may be any card in hand.
 
-As soon as one hand is empty while the other still has cards, the round closes (`notice` is `truce`, `roundClosed` is true), even if the shared deck still has cards. The cards left in the other hand are spent: half of their possible damage (the sum of their `units`, integer-divided by 2) goes to the player who held them. The shared deck is discarded and deals no damage. Units run at `1.8` per second, and neither player may play or draw (`round_closed`) until the field is empty. If the field is already empty when the round closes, one snapshot with `notice` `truce` is still sent before the next deal. Once no units are left, a new round is dealt from a fresh 36-card deck (`notice` is `round`). Damage from the closed round carries over. If the half damage reaches 101, the match ends at once.
+As soon as one hand is empty while the other still has cards, the round closes (`notice` is `truce`, `roundClosed` is true), even if the shared deck still has cards. The cards left in the other hand are spent: half of their possible damage (the sum of their `units`, integer-divided by 2) goes to the player who held them. The shared deck is discarded and deals no damage. Units run at `1.8` per second, and neither player may play or draw (`round_closed`) until the field is empty. If the field is already empty when the round closes, one snapshot with `notice` `truce` is still sent before the next deal. Once no units are left, a new round is dealt from a fresh 36-card deck (`notice` is `round`). The player who emptied their hand opens that next round (`turn`). Player 1 opens the first round of the match. Damage from the closed round carries over. If the half damage reaches 101, the match ends at once.
 
-When the deck is empty and neither player has a legal card, but both hands still have cards, units rush at `1.8` per second (`notice` is `rush`). Once none are left on the field, a new round is dealt the same way. Damage carries over.
+When the deck is empty and neither player has a legal card, but both hands still have cards, units rush at `1.8` per second (`notice` is `rush`). Once none are left on the field, a new round is dealt the same way. The side that took less damage during that round opens the next; equal damage keeps the same opener. Damage carries over.
 
 ## Play
 
@@ -74,7 +74,14 @@ Rejected actions come back as `{ "error": "missing_card" }` on the player's room
 
 ## Units
 
-Player 1's people run in a straight line from `(0, ay)` to `(12, by)`. Player 2's run from `(12, ay)` to `(0, by)`. `ay` and `by` are in `[-3, 3]`. People from one card keep their order. A unit collides as a circle of radius 0.05 on the field plane, and only with a unit of the other player. Same-side units pass through each other. The client shows each unit as a capsule. Touching footprints are both removed (`collision`) and deal no damage.
+Player 1's people run in a straight line from `(0, ay)` to `(12, by)`. Player 2's run from `(12, ay)` to `(0, by)`. Destination `by` is in `[-3, 3]`. Spawn mode is `spawnMode` on room-assign and each snapshot (`gates` or `wall`, default from `shared/field.json`).
+
+- **`gates`:** `ay` is one of `gateY` (default −2, 0, 2). At most one unit leaves each gate per wave; further units wait `waveGapMs` (default 500).
+- **`wall`:** every unit of the card appears at once; `ay` is any free y in `[-3, 3]`.
+
+People from one card keep their order. A unit collides as a circle of radius 0.05 on the field plane, and only with a unit of the other player. Same-side units pass through each other. The client shows each unit as a capsule. Touching footprints are both removed (`collision`) and deal no damage.
+
+Join may send `"spawnMode": "wall"` (or `"gates"`); the first joiner's choice sets the room.
 
 A played card releases its people at that moment. For the first 10 seconds of a turn they walk at `0.4` per second, then at `0.6`. The opponent's thinking does not stop them. Every `stepMs` (`500`) the server moves them by half a second of their current pace. A player with no legal card passes the turn once they have taken their one card or the deck is empty (`notice` is `passed`). Nobody gets an extra step for that. A card still in the deck is drawn into the hand first, at most once per turn; it cannot be played from the deck. A unit that reaches the other player's wall is removed (`exit`) and deals 1 damage to the player who owns that wall. Damage of 101 loses the match. If neither player can play and no units are left on the field, the player who took more damage loses; equal damage is a draw.
 

@@ -39,6 +39,9 @@ public class RoomMessage {
     private double slowSpeed;
     private double fastSpeed;
     private long stepMs;
+    private List<Double> gateY;
+    private long waveGapMs;
+    private String spawnMode;
     private List<Circle> units;
     private List<Removal> removed;
     private String winner;
@@ -85,6 +88,9 @@ public class RoomMessage {
         message.slowSpeed = FieldRules.SLOW_SPEED;
         message.fastSpeed = FieldRules.FAST_SPEED;
         message.stepMs = FieldRules.STEP_MS;
+        message.gateY = List.of(FieldRules.GATE_Y[0], FieldRules.GATE_Y[1], FieldRules.GATE_Y[2]);
+        message.waveGapMs = FieldRules.WAVE_GAP_MS;
+        message.spawnMode = room.getSpawnMode();
         message.units = new ArrayList<>();
         for (Circle circle : room.getUnits()) {
             message.units.add(circle.copy());
@@ -151,6 +157,18 @@ public class RoomMessage {
 
     public long getStepMs() {
         return stepMs;
+    }
+
+    public List<Double> getGateY() {
+        return gateY;
+    }
+
+    public long getWaveGapMs() {
+        return waveGapMs;
+    }
+
+    public String getSpawnMode() {
+        return spawnMode;
     }
 
     public List<Circle> getUnits() {

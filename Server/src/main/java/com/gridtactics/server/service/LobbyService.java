@@ -28,7 +28,8 @@ import org.springframework.stereotype.Service;
  * Eligible waiters are paired in queue order.
  *
  * room-assign payload:
- * { roomId, players, minX, maxX, minY, maxY, cell, radius, speed, slowSpeed, fastSpeed, stepMs, streamKey, vsBot }
+ * { roomId, players, minX, maxX, minY, maxY, cell, radius, speed, slowSpeed, fastSpeed, stepMs,
+ *   gateY, waveGapMs, spawnMode, streamKey, vsBot }
  */
 @Service
 public class LobbyService {
@@ -55,13 +56,17 @@ public class LobbyService {
     }
 
     public synchronized void joinQueue(String playerId, String name) {
+        joinQueue(playerId, name, null);
+    }
+
+    public synchronized void joinQueue(String playerId, String name, String spawnMode) {
         boolean alreadyWaiting = StreamEx.of(waitingQueue)
                 .anyMatch(p -> p.playerId.equals(playerId));
         if (alreadyWaiting) {
             return;
         }
 
-        waitingQueue.add(new PlayerEntry(playerId, name));
+        waitingQueue.add(new PlayerEntry(playerId, name, spawnMode));
         tryMatch();
     }
 
@@ -78,11 +83,16 @@ public class LobbyService {
     }
 
     public synchronized void joinVsBot(String playerId, String name) {
+        joinVsBot(playerId, name, null);
+    }
+
+    public synchronized void joinVsBot(String playerId, String name, String spawnMode) {
         waitingQueue.removeIf(p -> p.playerId.equals(playerId));
-        PlayerEntry human = new PlayerEntry(playerId, name);
+        PlayerEntry human = new PlayerEntry(playerId, name, spawnMode);
         PlayerEntry bot = new PlayerEntry(
                 "bot_" + UUID.randomUUID().toString().substring(0, 8),
-                "CPU");
+                "CPU",
+                spawnMode);
         createRoom(human, bot, true);
     }
 
@@ -150,6 +160,7 @@ public class LobbyService {
         List<PlayerInfo> players = List.of(p1, p2);
 
         RoomState room = roomService.createRoom(roomId, players);
+        room.setSpawnMode(e1.spawnMode);
         if (vsBot) {
             room.setVsBot(true);
             room.setBotPlayerNumber(2);
@@ -166,7 +177,7 @@ public class LobbyService {
         Map<String, Object> p1Msg = new HashMap<>();
         p1Msg.put("roomId", roomId);
         p1Msg.put("players", playerPayload);
-        putField(p1Msg);
+        putField(p1Msg, room);
         p1Msg.put("streamKey", room.getPlayer1SecretKey());
         p1Msg.put("vsBot", vsBot);
         messaging.convertAndSend("/topic/room-assign/" + p1.getPlayerId(), p1Msg);
@@ -175,7 +186,7 @@ public class LobbyService {
             Map<String, Object> p2Msg = new HashMap<>();
             p2Msg.put("roomId", roomId);
             p2Msg.put("players", playerPayload);
-            putField(p2Msg);
+            putField(p2Msg, room);
             p2Msg.put("streamKey", room.getPlayer2SecretKey());
             p2Msg.put("vsBot", false);
             messaging.convertAndSend("/topic/room-assign/" + p2.getPlayerId(), p2Msg);
@@ -185,7 +196,7 @@ public class LobbyService {
     }
 
     /** Field numbers from {@link FieldRules}. The client draws from these, not from its own constants. */
-    private static void putField(Map<String, Object> msg) {
+    private static void putField(Map<String, Object> msg, RoomState room) {
         msg.put("minX", FieldRules.MIN_X);
         msg.put("maxX", FieldRules.MAX_X);
         msg.put("minY", FieldRules.MIN_Y);
@@ -196,17 +207,26 @@ public class LobbyService {
         msg.put("slowSpeed", FieldRules.SLOW_SPEED);
         msg.put("fastSpeed", FieldRules.FAST_SPEED);
         msg.put("stepMs", FieldRules.STEP_MS);
+        msg.put("gateY", List.of(FieldRules.GATE_Y[0], FieldRules.GATE_Y[1], FieldRules.GATE_Y[2]));
+        msg.put("waveGapMs", FieldRules.WAVE_GAP_MS);
+        msg.put("spawnMode", room.getSpawnMode());
     }
 
     static final class PlayerEntry {
         final String playerId;
         final String name;
+        final String spawnMode;
         private long joinedAtMs;
         private long lastPingAtMs;
 
         PlayerEntry(String playerId, String name) {
+            this(playerId, name, null);
+        }
+
+        PlayerEntry(String playerId, String name, String spawnMode) {
             this.playerId = playerId;
             this.name = name;
+            this.spawnMode = FieldRules.normalizeSpawnMode(spawnMode);
             long now = System.currentTimeMillis();
             this.joinedAtMs = now;
             this.lastPingAtMs = now;

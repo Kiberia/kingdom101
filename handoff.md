@@ -22,6 +22,7 @@ java -cp "Server\target\classes;Server\target\test-classes" com.gridtactics.serv
 ```
 
 Full-match sim: `MatchSimulator` — both sides play like the bot (`randomLegal` + one draw), field ticks on a virtual clock. Not wired into live `RoomService`.
+Bot pick order: seven / red king → ace → six (only if coverable, or a six is the only legal play) → other → queen last. Among sixes, play the rarer color first (majority color last). Queen orders: red if holding red king, else a seven's color, else an ace's color, else most-held color.
 ```
 
 - PowerShell: нет `&&`. Classpath с `;` заключать в кавычки.
@@ -34,7 +35,7 @@ Full-match sim: `MatchSimulator` — both sides play like the bot (`randomLegal`
 
 Два игрока, 36 карт, 4 цвета: `yellow`, `green`, `blue`, `red`. Ранги 6–10, jack, queen, king, ace. Число юнитов карты — поле `units` в `shared/cards.json`: 6–10 по номиналу, валет 2, дама 3, король 4, туз 11.
 
-Ходы **по очереди**. Игрок 1 ходит первым. Человек — игрок 1, бот — игрок 2.
+Ходы **по очереди**. Первый раунд открывает игрок 1; дальше — победитель прошлого раунда (кто опустошил руку на truce; на rush — кто взял меньше урона за раунд). Человек — игрок 1, бот — игрок 2.
 
 Особые карты: семёрка — соперник берёт 2 из общей колоды (`notice = seven`). Красный король — 5 (`notice = red_king`). Туз — соперник пропускает ход (`notice = ace`). Шестёрка — надо покрыть (`mustCover`). Дама заказывает цвет (`orderColor`). Подробности в `MatchFlow` и `shared/protocol.md`.
 
@@ -50,7 +51,7 @@ Full-match sim: `MatchSimulator` — both sides play like the bot (`randomLegal`
 
 ## Темп юнитов
 
-Поле: x 0…12, y −3…3, радиус 0.05, `STEP = 0.05`, `STEP_MS = 500`. Скорости: `SLOW_SPEED = 0.4`, `SPEED = 0.6`, `FAST_SPEED = 1.8`.
+Поле: x 0…12, y −3…3, радиус 0.05, `STEP = 0.05`, `STEP_MS = 500`. Скорости: `SLOW_SPEED = 0.4`, `SPEED = 0.6`, `FAST_SPEED = 1.8`. Спавн: default `gates` (ворота −2/0/2, волны `waveGapMs`); режим `wall` — все юниты карты сразу в любой точке своей стены. `spawnMode` в `field.json` и опционально в `/app/join`.
 
 ```java
 double stepPerSecond = FieldRules.STEP / (FieldRules.STEP_MS / 1000.0); // 0.1
@@ -83,7 +84,8 @@ MotionStep.advance(room.getUnits(), steps);
 ## Карта файлов
 
 - `Server/.../game/MatchFlow.java` — раздача, ход, взятие, таймаут, пас, `truce`, `settle`, `march`.
-- `Server/.../game/UnitSpawner.java` — выпуск юнитов с карты.
+- `Server/.../game/UnitSpawner.java` — выпуск юнитов с карты (`gates` волны / `wall` разом).
+- `Server/.../model/PendingSpawn.java` — очередь волн для режима `gates`.
 - `Server/.../service/RoomService.java` — тик 500 мс, свечка, бот, `resolveStuck`.
 - `Server/.../sim/MotionStep.java` — sweep.
 - `Server/.../sim/CircleSpawner.java` — только для `MotionStepTest` openings, не live-матч.

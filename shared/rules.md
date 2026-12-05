@@ -21,14 +21,16 @@ After a round is fully resolved (field empty, or truce damage already ended the 
 ## Turns
 
 - Players act **in alternating turns**. Only the player to move may play or draw (within draw rules).
-- Player 1 starts the round. There is no simultaneous card play.
+- **Round opener**: player 1 starts round 1. Later rounds are opened by the **winner of the previous round** (the player who emptied their hand on truce; on a rush with no truce, the side that took less damage that round; damage ties keep the same opener). There is no simultaneous card play.
 - Field units keep moving on the server tick while turns happen; card actions do not move units by themselves.
 
 ## Cards
 
 - One **shared** deck of 36. Each player is dealt a hand (`HAND_SIZE`, currently 4). Play only from the hand.
 - A legal play matches the discard top by color or rank (first card of the round: any). Special ranks: six (must cover), seven / red king (opponent draws), ace (skip / extra turn), queen (order color). Details: `handoff.md` and `MatchFlow`.
-- Playing a card summons that card’s `units` onto the field (gates / paths: `UnitSpawner`).
+- Playing a card summons that card’s `units` onto the field (`UnitSpawner`). Spawn mode (`shared/field.json` `spawnMode`, overridable on `/app/join`):
+  - **`gates` (default):** leave the three fixed gates (`gateY` −2/0/2); more than three go in waves every `waveGapMs`.
+  - **`wall`:** all units of the card appear at once at random points on the home wall.
 
 ## Round close (truce)
 
@@ -43,7 +45,7 @@ Truce does **not** require an empty deck — empty hand alone closes the round (
 
 - Opposing units that touch: both removed, no life damage.
 - Unit reaches the enemy wall (`exit`): **1** damage to the wall’s owner.
-- Same-side units from one card do not cross each other’s paths (`UnitSpawner` pairing).
+- Same-side units from one card do not cross each other’s paths (`UnitSpawner` pairing of start/dest order).
 
 ## Vocabulary
 

@@ -11,6 +11,7 @@ public class RoomState {
     private final String roomId;
     private final List<PlayerInfo> players;
     private final List<Circle> units = new ArrayList<>();
+    private final List<PendingSpawn> pendingSpawns = new ArrayList<>();
     private List<Removal> removed = List.of();
 
     private GamePhase phase = GamePhase.BATTLE;
@@ -21,6 +22,7 @@ public class RoomState {
     private String player2SecretKey;
     private boolean vsBot;
     private int botPlayerNumber;
+    private String spawnMode = FieldRules.SPAWN_MODE;
 
     private final List<Card> hand1 = new ArrayList<>();
     private final List<Card> hand2 = new ArrayList<>();
@@ -29,6 +31,12 @@ public class RoomState {
     private final Random random;
     private int turn = 1;
     private int round = 1;
+    /** Who opens the current round. Match starts with player 1. */
+    private int roundStarter = 1;
+    /** Who opens the next deal: round winner, or player 1 at match start. */
+    private int nextRoundStarter = 1;
+    private int damage1AtRoundStart;
+    private int damage2AtRoundStart;
     private double baseSpeed = FieldRules.SPEED;
     private double speed = FieldRules.SPEED;
     private long turnStartedMs;
@@ -63,6 +71,18 @@ public class RoomState {
 
     public List<Circle> getUnits() {
         return units;
+    }
+
+    public List<PendingSpawn> getPendingSpawns() {
+        return pendingSpawns;
+    }
+
+    public String getSpawnMode() {
+        return spawnMode;
+    }
+
+    public void setSpawnMode(String spawnMode) {
+        this.spawnMode = FieldRules.normalizeSpawnMode(spawnMode);
     }
 
     public List<Removal> getRemoved() {
@@ -181,6 +201,38 @@ public class RoomState {
 
     public void setRound(int round) {
         this.round = round;
+    }
+
+    public int getRoundStarter() {
+        return roundStarter;
+    }
+
+    public void setRoundStarter(int roundStarter) {
+        this.roundStarter = roundStarter;
+    }
+
+    public int getNextRoundStarter() {
+        return nextRoundStarter;
+    }
+
+    public void setNextRoundStarter(int nextRoundStarter) {
+        this.nextRoundStarter = nextRoundStarter;
+    }
+
+    public int getDamage1AtRoundStart() {
+        return damage1AtRoundStart;
+    }
+
+    public void setDamage1AtRoundStart(int damage1AtRoundStart) {
+        this.damage1AtRoundStart = damage1AtRoundStart;
+    }
+
+    public int getDamage2AtRoundStart() {
+        return damage2AtRoundStart;
+    }
+
+    public void setDamage2AtRoundStart(int damage2AtRoundStart) {
+        this.damage2AtRoundStart = damage2AtRoundStart;
     }
 
     public double getSpeed() {

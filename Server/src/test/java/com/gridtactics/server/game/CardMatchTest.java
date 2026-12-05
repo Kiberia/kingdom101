@@ -30,10 +30,12 @@ public final class CardMatchTest {
         stallGivesTheLeadToTheLessDamagedPlayer();
         emptyHandDeclaresTruce();
         emptyHandClosesRoundWhileDeckHasCards();
+        truceWinnerOpensNextRound();
         bothHandsFullDoNotTruce();
         halfDamageCanEndTheMatch();
         closedRoundWaitsForUnitsThenKeepsDamage();
         emptyDeckWithNoMovesRushesThenRedeals();
+        rushLessDamageOpensNextRound();
         openingOfATurnIsHalfSpeed();
         timeoutDrawsAndPasses();
         timeoutWithEmptyDeckJustPasses();
@@ -52,6 +54,18 @@ public final class CardMatchTest {
         queenCoversAQueen();
         queenGoesOnAnything();
         autoPlayOrdersTheColorItHoldsMost();
+        botPrefersSevenOverAce();
+        botPrefersAceOverSix();
+        botSkipsUncoveredSixWhenOtherLegal();
+        botPlaysUncoveredSixWhenOnlyMove();
+        botSavesMajorityColorSixForLast();
+        botPlaysQueenLast();
+        queenOrdersRedWhenHoldingRedKing();
+        queenOrdersSevenColorWhenHoldingSeven();
+        queenOrdersAceColorWhenHoldingAce();
+        gatesSpawnFirstWaveAndQueueRest();
+        gateWavesReleaseOnMarch();
+        wallModeSpawnsAllAtOnce();
         System.out.println("ok");
     }
 
@@ -119,14 +133,15 @@ public final class CardMatchTest {
         check(MatchFlow.play(room, 1, "yellow", "6") == null, "play");
         check(room.hand(1).isEmpty(), "left the hand");
         check(room.topDiscard().rank().equals("6"), "discard");
-        check(room.getUnits().size() == 6, "six people");
+        check(room.getUnits().size() == FieldRules.GATE_COUNT, "first wave fills the gates");
+        check(room.getPendingSpawns().size() == 3, "second wave waits");
         check(room.getTurn() == 1, "a six keeps the turn");
         for (Circle circle : room.getUnits()) {
             check(circle.getPlayer() == 1, "owner");
             check("yellow".equals(circle.getColor()), "color");
             near(circle.getX(), FieldRules.MIN_X, 1e-9);
             near(circle.getDestX(), FieldRules.MAX_X, 1e-9);
-            check(circle.getY() >= FieldRules.MIN_Y && circle.getY() < FieldRules.MAX_Y, "start y");
+            check(isGateY(circle.getY()), "start gate " + circle.getY());
             check(circle.getDestY() >= FieldRules.MIN_Y && circle.getDestY() < FieldRules.MAX_Y, "dest y");
         }
         assertNoOverlap(room.getUnits());
@@ -279,6 +294,23 @@ public final class CardMatchTest {
         check(room.getRound() == 2, "the next tick on an empty field deals the next round");
         check(room.getDamage1() == 5 && room.getDamage2() == 5, "damage carries");
         check(room.hand(1).size() == 4 && room.hand(2).size() == 4 && room.getDeck().size() == 28, "fresh deal");
+        check(room.getTurn() == 1, "the emptier opens the next round");
+    }
+
+    private static void truceWinnerOpensNextRound() {
+        RoomState room = room("truce-opener");
+        MatchFlow.deal(room);
+        check(room.getTurn() == 1, "match opens with player 1");
+        room.hand(1).clear();
+        room.hand(2).clear();
+        room.hand(1).add(CardCatalog.card("red", "ace"));
+        room.getDeck().clear();
+        check(MatchFlow.truce(room), "player 2 emptied");
+        check(room.getNextRoundStarter() == 2, "emptier is remembered");
+        MatchFlow.settle(room);
+        check(room.getRound() == 2, "redealt");
+        check(room.getTurn() == 2, "truce winner opens");
+        check(room.getRoundStarter() == 2, "starter tracked");
     }
 
     private static void bothHandsFullDoNotTruce() {
@@ -319,6 +351,7 @@ public final class CardMatchTest {
         check(room.getRound() == 2, "new round after the field clears");
         check(room.getDamage1() == 3 && room.getDamage2() == 8, "damage carries");
         check(!room.isRoundClosed(), "the new round is open");
+        check(room.getTurn() == 1, "emptier (player 1) opens");
     }
 
     private static void emptyDeckWithNoMovesRushesThenRedeals() {
@@ -331,6 +364,27 @@ public final class CardMatchTest {
         check(room.getDamage2() == 4, "damage carries");
         check(Math.abs(room.getSpeed() - FieldRules.SLOW_SPEED) < 1e-9, "new round opens in slow time");
         check(room.getUnits().isEmpty(), "field cleared");
+        check(room.getTurn() == 1, "less damage this round opens");
+    }
+
+    private static void rushLessDamageOpensNextRound() {
+        RoomState room = room("rush-opener");
+        MatchFlow.deal(room);
+        room.hand(1).clear();
+        room.hand(2).clear();
+        room.getDeck().clear();
+        room.getDiscard().clear();
+        room.getDiscard().add(CardCatalog.card("red", "6"));
+        room.hand(1).add(CardCatalog.card("yellow", "jack"));
+        room.hand(2).add(CardCatalog.card("blue", "jack"));
+        room.setDamage1AtRoundStart(room.getDamage1());
+        room.setDamage2AtRoundStart(room.getDamage2());
+        room.setRoundStarter(1);
+        room.addDamage(1, 5);
+        check(!MatchFlow.canPlay(room, 1) && !MatchFlow.canPlay(room, 2), "no legal plays");
+        MatchFlow.settle(room);
+        check(room.getRound() == 2, "rushed into a new round");
+        check(room.getTurn() == 2, "player 2 took less damage that round");
     }
 
     private static void openingOfATurnIsHalfSpeed() {
@@ -383,7 +437,8 @@ public final class CardMatchTest {
         Card card = MatchFlow.firstLegal(room, 2);
         check(card != null && "yellow".equals(card.color()) && "6".equals(card.rank()), "skips the blue seven");
         check(MatchFlow.play(room, 2, card.color(), card.rank()) == null, "bot play");
-        check(room.getUnits().size() == 6, "six people");
+        check(room.getUnits().size() == FieldRules.GATE_COUNT, "first wave");
+        check(room.getPendingSpawns().size() == 3, "queued");
         check(room.getTurn() == 2, "the bot must cover its six");
     }
 
@@ -396,7 +451,8 @@ public final class CardMatchTest {
         room.getDeck().add(CardCatalog.card("red", "8"));
         room.getDeck().add(CardCatalog.card("green", "10"));
         check(MatchFlow.play(room, 1, "blue", "7") == null, "play");
-        check(room.getUnits().size() == 7, "seven people");
+        check(room.getUnits().size() == FieldRules.GATE_COUNT, "first wave");
+        check(room.getPendingSpawns().size() == 4, "rest queued");
         check(room.getTurn() == 2, "turn passes to the opponent");
         check(room.hand(2).size() == 3, "opponent took two");
         check("6".equals(room.hand(2).get(1).rank()) && "8".equals(room.hand(2).get(2).rank()), "from the top");
@@ -428,7 +484,8 @@ public final class CardMatchTest {
             room.getDeck().add(CardCatalog.card("yellow", rank));
         }
         check(MatchFlow.play(room, 1, "red", "king") == null, "play");
-        check(room.getUnits().size() == 4, "four people");
+        check(room.getUnits().size() == FieldRules.GATE_COUNT, "first wave");
+        check(room.getPendingSpawns().size() == 1, "one waiting");
         check(room.getTurn() == 2, "turn passes to the opponent");
         check(room.hand(2).size() == 6, "opponent took five");
         check(room.getDeck().size() == 1, "five left the deck");
@@ -457,7 +514,8 @@ public final class CardMatchTest {
         room.getDeck().add(CardCatalog.card("yellow", "6"));
         room.setDrewThisTurn(true);
         check(MatchFlow.play(room, 1, "red", "ace") == null, "play");
-        check(room.getUnits().size() == 11, "eleven people");
+        check(room.getUnits().size() == FieldRules.GATE_COUNT, "first wave");
+        check(room.getPendingSpawns().size() == 8, "later waves");
         check(room.getTurn() == 1, "the same player moves again");
         check(!room.isDrewThisTurn(), "a fresh turn may draw again");
         check(MatchFlow.ACE.equals(room.getNotice()), "notice");
@@ -602,13 +660,135 @@ public final class CardMatchTest {
         room.setTurn(2);
         Card queen = room.hand(2).get(0);
         check(MatchFlow.autoPlay(room, 2, queen) == null, "bot plays the queen");
-        check("blue".equals(room.getOrderedColor()), "two blues in hand");
+        check("blue".equals(room.getOrderedColor()), "fallback: two blues in hand");
+    }
+
+    private static void botPrefersSevenOverAce() {
+        RoomState room = room("prio-seven");
+        room.getDiscard().add(CardCatalog.card("yellow", "king"));
+        room.hand(1).add(CardCatalog.card("yellow", "ace"));
+        room.hand(1).add(CardCatalog.card("yellow", "7"));
+        Card pick = MatchFlow.randomLegal(room, 1);
+        check(pick != null && "7".equals(pick.rank()), "seven before ace");
+    }
+
+    private static void botPrefersAceOverSix() {
+        RoomState room = room("prio-ace");
+        room.getDiscard().add(CardCatalog.card("yellow", "king"));
+        room.hand(1).add(CardCatalog.card("yellow", "6"));
+        room.hand(1).add(CardCatalog.card("yellow", "ace"));
+        Card pick = MatchFlow.randomLegal(room, 1);
+        check(pick != null && "ace".equals(pick.rank()), "ace before six");
+    }
+
+    private static void botSkipsUncoveredSixWhenOtherLegal() {
+        RoomState room = room("six-skip");
+        room.getDiscard().add(CardCatalog.card("yellow", "king"));
+        room.hand(1).add(CardCatalog.card("yellow", "6"));
+        room.hand(1).add(CardCatalog.card("blue", "king"));
+        Card pick = MatchFlow.randomLegal(room, 1);
+        check(pick != null && "blue".equals(pick.color()) && "king".equals(pick.rank()),
+                "other legal over uncovered six");
+    }
+
+    private static void botPlaysUncoveredSixWhenOnlyMove() {
+        RoomState room = room("six-only");
+        room.getDiscard().add(CardCatalog.card("yellow", "king"));
+        room.hand(1).add(CardCatalog.card("yellow", "6"));
+        room.hand(1).add(CardCatalog.card("blue", "9"));
+        Card pick = MatchFlow.randomLegal(room, 1);
+        check(pick != null && "6".equals(pick.rank()), "six is the only legal");
+    }
+
+    private static void botSavesMajorityColorSixForLast() {
+        RoomState room = room("six-majority");
+        room.hand(1).add(CardCatalog.card("yellow", "6"));
+        room.hand(1).add(CardCatalog.card("yellow", "8"));
+        room.hand(1).add(CardCatalog.card("blue", "6"));
+        Card pick = MatchFlow.randomLegal(room, 1);
+        check(pick != null && "blue".equals(pick.color()) && "6".equals(pick.rank()),
+                "rarer blue six before yellow");
+    }
+
+    private static void botPlaysQueenLast() {
+        RoomState room = room("prio-queen");
+        room.getDiscard().add(CardCatalog.card("yellow", "king"));
+        room.hand(1).add(CardCatalog.card("yellow", "queen"));
+        room.hand(1).add(CardCatalog.card("yellow", "8"));
+        Card pick = MatchFlow.randomLegal(room, 1);
+        check(pick != null && "8".equals(pick.rank()), "plain card before queen");
+    }
+
+    private static void queenOrdersRedWhenHoldingRedKing() {
+        RoomState room = room("queen-red-king");
+        room.hand(1).add(CardCatalog.card("yellow", "queen"));
+        room.hand(1).add(CardCatalog.card("red", "king"));
+        room.hand(1).add(CardCatalog.card("blue", "7"));
+        check("red".equals(MatchFlow.favoriteColor(room, 1, room.hand(1).get(0))), "red king suit");
+    }
+
+    private static void queenOrdersSevenColorWhenHoldingSeven() {
+        RoomState room = room("queen-seven");
+        room.hand(1).add(CardCatalog.card("yellow", "queen"));
+        room.hand(1).add(CardCatalog.card("green", "7"));
+        room.hand(1).add(CardCatalog.card("blue", "ace"));
+        check("green".equals(MatchFlow.favoriteColor(room, 1, room.hand(1).get(0))), "seven suit");
+    }
+
+    private static void queenOrdersAceColorWhenHoldingAce() {
+        RoomState room = room("queen-ace");
+        room.hand(1).add(CardCatalog.card("yellow", "queen"));
+        room.hand(1).add(CardCatalog.card("blue", "ace"));
+        room.hand(1).add(CardCatalog.card("green", "9"));
+        room.hand(1).add(CardCatalog.card("green", "10"));
+        check("blue".equals(MatchFlow.favoriteColor(room, 1, room.hand(1).get(0))), "ace suit over count");
+    }
+
+    private static void gatesSpawnFirstWaveAndQueueRest() {
+        RoomState room = room("gates");
+        check(FieldRules.SPAWN_GATES.equals(room.getSpawnMode()), "default gates");
+        room.hand(1).add(CardCatalog.card("yellow", "8"));
+        check(MatchFlow.play(room, 1, "yellow", "8") == null, "play");
+        check(room.getUnits().size() == FieldRules.GATE_COUNT, "three leave now");
+        check(room.getPendingSpawns().size() == 5, "five wait");
+        for (Circle circle : room.getUnits()) {
+            check(isGateY(circle.getY()), "gate " + circle.getY());
+        }
+    }
+
+    private static void gateWavesReleaseOnMarch() {
+        RoomState room = room("gates-wave");
+        room.hand(1).add(CardCatalog.card("yellow", "6"));
+        check(MatchFlow.play(room, 1, "yellow", "6") == null, "play");
+        check(room.getPendingSpawns().size() == 3, "queued");
+        MatchFlow.march(room);
+        check(room.getPendingSpawns().isEmpty(), "second wave released");
+        check(room.getUnits().size() == 6, "all six on the field");
+    }
+
+    private static void wallModeSpawnsAllAtOnce() {
+        RoomState room = room("wall");
+        room.setSpawnMode(FieldRules.SPAWN_WALL);
+        room.hand(1).add(CardCatalog.card("yellow", "6"));
+        check(MatchFlow.play(room, 1, "yellow", "6") == null, "play");
+        check(room.getUnits().size() == 6, "all at once");
+        check(room.getPendingSpawns().isEmpty(), "no waves");
+        assertNoOverlap(room.getUnits());
     }
 
     private static RoomState room(String id) {
         return new RoomState("room-" + id, List.of(
                 new PlayerInfo("p1", "ada", 1),
                 new PlayerInfo("p2", "bob", 2)));
+    }
+
+    private static boolean isGateY(double y) {
+        for (double gate : FieldRules.GATE_Y) {
+            if (Math.abs(gate - y) < 1e-9) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static void assertNoOverlap(List<Circle> circles) {

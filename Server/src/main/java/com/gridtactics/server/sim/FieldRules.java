@@ -28,6 +28,29 @@ public final class FieldRules {
     /** Far enough for a unit to walk the full width at one {@link #STEP} per tick. */
     public static final int MAX_STEPS = 800;
 
+    /** Fixed gate Y on each wall. Keep equal to {@code gateY} in field.json. */
+    public static final double[] GATE_Y = {-2, 0, 2};
+    public static final int GATE_COUNT = GATE_Y.length;
+    /** Delay between launch waves when more units than gates. */
+    public static final long WAVE_GAP_MS = 500;
+    public static final int WAVE_GAP_STEPS = (int) (WAVE_GAP_MS / STEP_MS);
+
+    public static final String SPAWN_GATES = "gates";
+    public static final String SPAWN_WALL = "wall";
+    /** Default spawn mode from field.json. */
+    public static final String SPAWN_MODE = SPAWN_GATES;
+
     private FieldRules() {
+    }
+
+    public static String normalizeSpawnMode(String raw) {
+        if (raw == null) {
+            return SPAWN_MODE;
+        }
+        String mode = raw.trim().toLowerCase();
+        if (SPAWN_WALL.equals(mode)) {
+            return SPAWN_WALL;
+        }
+        return SPAWN_GATES;
     }
 }

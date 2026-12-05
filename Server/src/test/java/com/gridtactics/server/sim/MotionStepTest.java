@@ -133,6 +133,9 @@ public final class MotionStepTest {
         contains(json, "\"cell\": 0.5");
         contains(json, "\"unitsPerPlayer\": 4");
         contains(json, "\"stepMs\": 500");
+        contains(json, "\"gateY\": [-2, 0, 2]");
+        contains(json, "\"waveGapMs\": 500");
+        contains(json, "\"spawnMode\": \"gates\"");
         check(FieldRules.MIN_X == 0 && FieldRules.MAX_X == 12, "x");
         check(FieldRules.MIN_Y == -3 && FieldRules.MAX_Y == 3, "y");
         check(FieldRules.RADIUS == 0.05, "radius");
@@ -144,6 +147,9 @@ public final class MotionStepTest {
         check(Math.abs(FieldRules.STEP / (FieldRules.STEP_MS / 1000.0) - 0.1) < 1e-9, "one step per tick");
         check(FieldRules.CELL == 0.5, "cell");
         check(FieldRules.UNITS_PER_PLAYER == 4, "count");
+        check(FieldRules.GATE_COUNT == 3, "gates");
+        check(FieldRules.WAVE_GAP_MS == 500 && FieldRules.WAVE_GAP_STEPS == 1, "wave");
+        check(FieldRules.SPAWN_GATES.equals(FieldRules.SPAWN_MODE), "default spawn");
     }
 
     private static void openingsFinish() {

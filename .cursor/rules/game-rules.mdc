@@ -13,8 +13,10 @@ Read both before changing battle flow, hands, turns, truce, rebellion, or match 
 ## Do not confuse
 
 - Players act **in alternating turns**. Never model simultaneous card play or “both emptied hands at once”.
+- Round 1 starts with player 1. Later rounds: winner of the previous round opens (truce emptier; rush → less damage that round).
 - After a play, if that hand is 0 → **truce** immediately (even if the shared deck still has cards); opponent’s leftover hand → **rebellion**; then fast field resolve.
 - A **match** ends on 101 damage rules after resolution (or both → draw), not on empty field alone while both are under 101.
 - Play only from the **hand**. One shared deck. Gates are assigned by the spawner; the player does not pick gates when playing a card.
 - Live flow is `MatchFlow` + `UnitSpawner`. `CircleSpawner` is only for `MotionStepTest` openings.
+- Spawn: default `gates` (3 gates + waves); mode `wall` = all units at once anywhere on the home wall.
 - Empty hand → truce even if the shared deck still has cards. See `handoff.md`.
