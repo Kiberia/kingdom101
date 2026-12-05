@@ -22,7 +22,7 @@ java -cp "Server\target\classes;Server\target\test-classes" com.gridtactics.serv
 ```
 
 Full-match sim: `MatchSimulator` — both sides play like the bot (`randomLegal` + one draw), field ticks on a virtual clock. Not wired into live `RoomService`.
-Bot pick order: seven / red king → ace → six (only if coverable, or a six is the only legal play) → other → queen last. Among sixes, play the rarer color first (majority color last). Queen orders: red if holding red king, else a seven's color, else an ace's color, else most-held color.
+Bot pick order: seven / red king → ace → six (only if coverable, or a six is the only legal play) → other → queen last. Among legal sixes, play the rarer color first (majority color last, when that six is legal). Queen orders: red if holding red king, else a seven's color, else an ace's color, else most-held color.
 ```
 
 - PowerShell: нет `&&`. Classpath с `;` заключать в кавычки.

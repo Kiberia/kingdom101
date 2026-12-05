@@ -190,7 +190,10 @@ public final class MatchFlow {
         return false;
     }
 
-    /** Among sixes, play the color held least first so the majority color is last. */
+    /**
+     * Among already-legal coverable sixes, play the color held least first so the majority
+     * color is saved for later (only when that later six is itself a legal play).
+     */
     private static Card rarestColorSix(RoomState room, int player, List<Card> sixes) {
         int bestCount = Integer.MAX_VALUE;
         List<Card> rarest = new ArrayList<>();
