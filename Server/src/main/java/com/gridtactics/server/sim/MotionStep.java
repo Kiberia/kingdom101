@@ -9,7 +9,8 @@ import java.util.Set;
 
 /**
  * Moves every circle along its line and resolves contacts inside that motion.
- * Two circles are removed together at the moment their centers are one diameter apart.
+ * Two circles from opposite players are removed together when their centers are one diameter apart.
+ * Circles of the same player pass through each other.
  * The list must be mutable. Circles that reach their destination are removed too.
  */
 public final class MotionStep {
@@ -94,13 +95,17 @@ public final class MotionStep {
         return along >= dx * dx + dy * dy - 1e-12;
     }
 
-    /** Soonest {@code t >= 0} at which any pair touches. Every pair is tested. */
+    /** Soonest {@code t >= 0} at which opposite players touch. Same-player pairs are ignored. */
     private static double earliestCollision(List<Circle> circles) {
         double best = Double.POSITIVE_INFINITY;
         for (int i = 0; i < circles.size(); i++) {
             Circle circle = circles.get(i);
             for (int j = i + 1; j < circles.size(); j++) {
-                best = Math.min(best, collisionTime(circle, circles.get(j)));
+                Circle other = circles.get(j);
+                if (circle.getPlayer() == other.getPlayer()) {
+                    continue;
+                }
+                best = Math.min(best, collisionTime(circle, other));
             }
         }
         return best;
@@ -192,6 +197,9 @@ public final class MotionStep {
     }
 
     private static boolean overlaps(Circle a, Circle b) {
+        if (a.getPlayer() == b.getPlayer()) {
+            return false;
+        }
         double dx = a.getX() - b.getX();
         double dy = a.getY() - b.getY();
         double reach = a.getRadius() + b.getRadius() + 1e-4;

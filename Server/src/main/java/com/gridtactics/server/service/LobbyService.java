@@ -25,8 +25,7 @@ import org.springframework.stereotype.Service;
  * A player with a missed heartbeat is not eligible for matching, but stays in the
  * queue until {@link #MAX_MISSED_PINGS} intervals pass, then is removed.
  *
- * When fewer than {@link #ELO_IGNORE_BELOW} eligible players are waiting, Elo is
- * ignored (FIFO). Otherwise pairing uses an Elo window that widens with wait time.
+ * Eligible waiters are paired in queue order.
  *
  * room-assign payload:
  * { roomId, players, minX, maxX, minY, maxY, cell, radius, speed, slowSpeed, fastSpeed, stepMs, streamKey, vsBot }
@@ -38,24 +37,16 @@ public class LobbyService {
     static final int MAX_MISSED_PINGS = 3;
     static final long STALE_AFTER_MS = PING_INTERVAL_MS * MAX_MISSED_PINGS;
 
-    static final int ELO_IGNORE_BELOW = 10;
-    static final int BASE_ELO_WINDOW = 50;
-    static final int ELO_WINDOW_GROWTH_PER_SEC = 5;
-    static final int MAX_ELO_WINDOW = 2000;
-
     private final SimpMessagingTemplate messaging;
     private final RoomService roomService;
-    private final UserService userService;
 
     private final Queue<PlayerEntry> waitingQueue = new ConcurrentLinkedQueue<>();
     private final ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor();
 
     public LobbyService(SimpMessagingTemplate messaging,
-                        RoomService roomService,
-                        UserService userService) {
+                        RoomService roomService) {
         this.messaging = messaging;
         this.roomService = roomService;
-        this.userService = userService;
         scheduler.scheduleAtFixedRate(
                 this::pruneStaleEntries,
                 PING_INTERVAL_MS,
@@ -70,7 +61,7 @@ public class LobbyService {
             return;
         }
 
-        waitingQueue.add(new PlayerEntry(playerId, name, resolveElo(name)));
+        waitingQueue.add(new PlayerEntry(playerId, name));
         tryMatch();
     }
 
@@ -88,11 +79,10 @@ public class LobbyService {
 
     public synchronized void joinVsBot(String playerId, String name) {
         waitingQueue.removeIf(p -> p.playerId.equals(playerId));
-        PlayerEntry human = new PlayerEntry(playerId, name, resolveElo(name));
+        PlayerEntry human = new PlayerEntry(playerId, name);
         PlayerEntry bot = new PlayerEntry(
                 "bot_" + UUID.randomUUID().toString().substring(0, 8),
-                "CPU",
-                EloRating.DEFAULT_ELO);
+                "CPU");
         createRoom(human, bot, true);
     }
 
@@ -127,13 +117,6 @@ public class LobbyService {
                 .ifPresent(p -> p.setJoinedAtMs(joinedAtMs));
     }
 
-    synchronized void setElo(String playerId, int elo) {
-        StreamEx.of(waitingQueue)
-                .filter(p -> p.playerId.equals(playerId))
-                .findFirst()
-                .ifPresent(p -> p.setElo(elo));
-    }
-
     synchronized void tryMatch(long nowMs) {
         pruneStaleEntries(nowMs);
 
@@ -148,20 +131,8 @@ public class LobbyService {
             return;
         }
 
-        PlayerEntry e1;
-        PlayerEntry e2;
-        if (eligible.size() < ELO_IGNORE_BELOW) {
-            e1 = eligible.get(0);
-            e2 = eligible.get(1);
-        } else {
-            PlayerEntry[] pair = findEloPair(eligible, nowMs);
-            if (pair == null) {
-                return;
-            }
-            e1 = pair[0];
-            e2 = pair[1];
-        }
-
+        PlayerEntry e1 = eligible.get(0);
+        PlayerEntry e2 = eligible.get(1);
         waitingQueue.remove(e1);
         waitingQueue.remove(e2);
         createRoom(e1, e2, false);
@@ -169,51 +140,6 @@ public class LobbyService {
 
     private void tryMatch() {
         tryMatch(System.currentTimeMillis());
-    }
-
-    private PlayerEntry[] findEloPair(List<PlayerEntry> eligible, long nowMs) {
-        List<PlayerEntry> byWait = new ArrayList<>(eligible);
-        byWait.sort((a, b) -> Long.compare(a.joinedAtMs, b.joinedAtMs));
-
-        for (PlayerEntry a : byWait) {
-            int windowA = eloWindow(a, nowMs);
-            PlayerEntry best = null;
-            int bestDiff = Integer.MAX_VALUE;
-            for (PlayerEntry b : byWait) {
-                if (a == b) {
-                    continue;
-                }
-                int window = Math.max(windowA, eloWindow(b, nowMs));
-                int diff = Math.abs(a.elo - b.elo);
-                if (diff > window) {
-                    continue;
-                }
-                if (best == null
-                        || diff < bestDiff
-                        || (diff == bestDiff && b.joinedAtMs < best.joinedAtMs)) {
-                    best = b;
-                    bestDiff = diff;
-                }
-            }
-            if (best != null) {
-                return new PlayerEntry[] {a, best};
-            }
-        }
-        return null;
-    }
-
-    static int eloWindow(PlayerEntry entry, long nowMs) {
-        long waitedMs = Math.max(0L, nowMs - entry.joinedAtMs);
-        long waitedSec = waitedMs / 1000L;
-        long grown = BASE_ELO_WINDOW + waitedSec * ELO_WINDOW_GROWTH_PER_SEC;
-        return (int) Math.min(MAX_ELO_WINDOW, grown);
-    }
-
-    private int resolveElo(String name) {
-        if (userService == null) {
-            return EloRating.DEFAULT_ELO;
-        }
-        return userService.eloForUsername(name);
     }
 
     private void createRoom(PlayerEntry e1, PlayerEntry e2, boolean vsBot) {
@@ -275,14 +201,12 @@ public class LobbyService {
     static final class PlayerEntry {
         final String playerId;
         final String name;
-        private int elo;
         private long joinedAtMs;
         private long lastPingAtMs;
 
-        PlayerEntry(String playerId, String name, int elo) {
+        PlayerEntry(String playerId, String name) {
             this.playerId = playerId;
             this.name = name;
-            this.elo = elo;
             long now = System.currentTimeMillis();
             this.joinedAtMs = now;
             this.lastPingAtMs = now;
@@ -298,10 +222,6 @@ public class LobbyService {
 
         void setJoinedAtMs(long joinedAtMs) {
             this.joinedAtMs = joinedAtMs;
-        }
-
-        void setElo(int elo) {
-            this.elo = elo;
         }
 
         boolean hasMissedHeartbeat(long nowMs, long intervalMs) {

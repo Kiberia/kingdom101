@@ -42,9 +42,6 @@ public class RoomMessage {
     private List<Circle> units;
     private List<Removal> removed;
     private String winner;
-    private Integer wins;
-    private Integer losses;
-    private Integer elo;
     private String matchResult;
     private String error;
 
@@ -54,7 +51,7 @@ public class RoomMessage {
         return message;
     }
 
-    public static RoomMessage state(RoomState room, int playerNumber, User playerStats) {
+    public static RoomMessage state(RoomState room, int playerNumber) {
         RoomMessage message = new RoomMessage();
         message.phase = room.getPhase().name();
         message.step = room.getStep();
@@ -103,11 +100,6 @@ public class RoomMessage {
                 message.matchResult = "WIN";
             } else if (winnerNumber > 0) {
                 message.matchResult = "LOSS";
-            }
-            if (playerStats != null) {
-                message.wins = playerStats.getWins();
-                message.losses = playerStats.getLosses();
-                message.elo = playerStats.getElo();
             }
         }
         return message;
@@ -171,18 +163,6 @@ public class RoomMessage {
 
     public String getWinner() {
         return winner;
-    }
-
-    public Integer getWins() {
-        return wins;
-    }
-
-    public Integer getLosses() {
-        return losses;
-    }
-
-    public Integer getElo() {
-        return elo;
     }
 
     public String getMatchResult() {

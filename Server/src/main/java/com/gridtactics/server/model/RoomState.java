@@ -16,7 +16,6 @@ public class RoomState {
     private GamePhase phase = GamePhase.BATTLE;
     private int step;
     private String winner;
-    private boolean statsRecorded;
 
     private String player1SecretKey;
     private String player2SecretKey;
@@ -96,14 +95,6 @@ public class RoomState {
 
     public void setWinner(String winner) {
         this.winner = winner;
-    }
-
-    public boolean isStatsRecorded() {
-        return statsRecorded;
-    }
-
-    public void setStatsRecorded(boolean statsRecorded) {
-        this.statsRecorded = statsRecorded;
     }
 
     public String getPlayer1SecretKey() {

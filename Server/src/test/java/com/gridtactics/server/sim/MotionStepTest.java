@@ -16,7 +16,7 @@ public final class MotionStepTest {
         neighborCellsStillCollide();
         parallelMissExits();
         laterCircleSurvives();
-        sameSideBothDisappear();
+        sameSidePassesThrough();
         fieldFileMatchesRules();
         openingsFinish();
         System.out.println("ok");
@@ -110,36 +110,36 @@ public final class MotionStepTest {
         check(removed.size() == 2, "the head-on pair is removed");
     }
 
-    private static void sameSideBothDisappear() {
+    private static void sameSidePassesThrough() {
         List<Circle> circles = new ArrayList<>();
         circles.add(Circle.between("a", 1, 2.0, 0, 5, 0));
         circles.add(Circle.between("b", 1, 2.15, 0, 0, 0));
         List<Removal> removed = MotionStep.advance(circles);
-        check(circles.isEmpty(), "same side still collides");
-        check(removed.size() == 2, "both removed");
+        check(circles.size() == 2, "same side does not collide");
+        check(removed.isEmpty(), "no removal");
     }
 
     private static void fieldFileMatchesRules() throws Exception {
         String json = Files.readString(Path.of("shared", "field.json"));
         contains(json, "\"minX\": 0");
-        contains(json, "\"maxX\": 25");
+        contains(json, "\"maxX\": 12");
         contains(json, "\"minY\": -3");
         contains(json, "\"maxY\": 3");
         contains(json, "\"radius\": 0.05");
         contains(json, "\"step\": 0.05");
-        contains(json, "\"speed\": 1.25");
-        contains(json, "\"slowSpeed\": 0.75");
-        contains(json, "\"fastSpeed\": 3.75");
+        contains(json, "\"speed\": 0.6");
+        contains(json, "\"slowSpeed\": 0.4");
+        contains(json, "\"fastSpeed\": 1.8");
         contains(json, "\"cell\": 0.5");
         contains(json, "\"unitsPerPlayer\": 4");
         contains(json, "\"stepMs\": 500");
-        check(FieldRules.MIN_X == 0 && FieldRules.MAX_X == 25, "x");
+        check(FieldRules.MIN_X == 0 && FieldRules.MAX_X == 12, "x");
         check(FieldRules.MIN_Y == -3 && FieldRules.MAX_Y == 3, "y");
         check(FieldRules.RADIUS == 0.05, "radius");
         check(FieldRules.STEP == 0.05, "step");
-        check(FieldRules.SPEED == 1.25, "speed");
-        check(FieldRules.SLOW_SPEED == 0.75, "slow");
-        check(FieldRules.FAST_SPEED == 3.75, "fast");
+        check(FieldRules.SPEED == 0.6, "speed");
+        check(FieldRules.SLOW_SPEED == 0.4, "slow");
+        check(FieldRules.FAST_SPEED == 1.8, "fast");
         check(FieldRules.STEP_MS == 500, "step ms");
         check(Math.abs(FieldRules.STEP / (FieldRules.STEP_MS / 1000.0) - 0.1) < 1e-9, "one step per tick");
         check(FieldRules.CELL == 0.5, "cell");

@@ -9,20 +9,20 @@ Matchmaking is unchanged: the client sends `/app/join` and `/app/queue/ping`. Th
   "roomId": "room_ab12cd34",
   "players": [{ "playerId": "p", "name": "ada", "playerNumber": 1 }],
   "minX": 0,
-  "maxX": 25,
+  "maxX": 12,
   "minY": -3,
   "maxY": 3,
   "cell": 0.5,
   "radius": 0.05,
-  "speed": 1.25,
-  "slowSpeed": 0.75,
-  "fastSpeed": 3.75,
+  "speed": 0.6,
+  "slowSpeed": 0.4,
+  "fastSpeed": 1.8,
   "stepMs": 500,
   "streamKey": "secret",
   "vsBot": false
 }
 
-The client draws the field from these numbers. It does not keep its own copy of the width or the paces.
+The client builds the field from these numbers. It does not keep its own copy of the width or the paces. Presentation is isometric 3D capsules; server collision stays a circle of `radius` on the 2D plane.
 ```
 
 Sockets: SockJS stays on `/wsjs`. Godot connects to the raw WebSocket `/ws` and speaks STOMP. After subscribing to `/topic/room/{roomId}/{streamKey}`, the client sends `/app/sync` so a snapshot that raced the subscription is sent again.
@@ -33,9 +33,9 @@ One 36-card deck, defined in `shared/cards.json`. Four colors: `yellow`, `green`
 
 The 36 cards are one shared deck. Each player is dealt 4 cards, and the other 28 stay in that deck. Player 1 goes first. A legal card matches the top discard's color or rank. A queen is always legal. The first card of the match may be any card in hand.
 
-As soon as one hand is empty while the other still has cards, the round closes (`notice` is `truce`, `roundClosed` is true), even if the shared deck still has cards. The cards left in the other hand are spent: half of their possible damage (the sum of their `units`, integer-divided by 2) goes to the player who held them. The shared deck is discarded and deals no damage. Units run at `3.75` per second, and neither player may play or draw (`round_closed`) until the field is empty. If the field is already empty when the round closes, one snapshot with `notice` `truce` is still sent before the next deal. Once no units are left, a new round is dealt from a fresh 36-card deck (`notice` is `round`). Damage from the closed round carries over. If the half damage reaches 101, the match ends at once.
+As soon as one hand is empty while the other still has cards, the round closes (`notice` is `truce`, `roundClosed` is true), even if the shared deck still has cards. The cards left in the other hand are spent: half of their possible damage (the sum of their `units`, integer-divided by 2) goes to the player who held them. The shared deck is discarded and deals no damage. Units run at `1.8` per second, and neither player may play or draw (`round_closed`) until the field is empty. If the field is already empty when the round closes, one snapshot with `notice` `truce` is still sent before the next deal. Once no units are left, a new round is dealt from a fresh 36-card deck (`notice` is `round`). Damage from the closed round carries over. If the half damage reaches 101, the match ends at once.
 
-When the deck is empty and neither player has a legal card, but both hands still have cards, units rush at `3.75` per second (`notice` is `rush`). Once none are left on the field, a new round is dealt the same way. Damage carries over.
+When the deck is empty and neither player has a legal card, but both hands still have cards, units rush at `1.8` per second (`notice` is `rush`). Once none are left on the field, a new round is dealt the same way. Damage carries over.
 
 ## Play
 
@@ -74,9 +74,9 @@ Rejected actions come back as `{ "error": "missing_card" }` on the player's room
 
 ## Units
 
-Player 1's people run in a straight line from `(0, ay)` to `(5, by)`. Player 2's run from `(5, ay)` to `(0, by)`. `ay` and `by` are in `[-3, 3]`. People from one card keep their order, so they do not cross each other. The two players' paths still cross. A unit is a circle of radius 0.05. Touching circles are both removed (`collision`) and deal no damage.
+Player 1's people run in a straight line from `(0, ay)` to `(12, by)`. Player 2's run from `(12, ay)` to `(0, by)`. `ay` and `by` are in `[-3, 3]`. People from one card keep their order. A unit collides as a circle of radius 0.05 on the field plane, and only with a unit of the other player. Same-side units pass through each other. The client shows each unit as a capsule. Touching footprints are both removed (`collision`) and deal no damage.
 
-A played card releases its people at that moment. For the first 10 seconds of a turn they walk at `0.75` per second, then at `1.25`. The opponent's thinking does not stop them. Every `stepMs` (`500`) the server moves them by half a second of their current pace. A player with no legal card passes the turn once they have taken their one card or the deck is empty (`notice` is `passed`). Nobody gets an extra step for that. A card still in the deck is drawn into the hand first, at most once per turn; it cannot be played from the deck. A unit that reaches the other player's wall is removed (`exit`) and deals 1 damage to the player who owns that wall. Damage of 101 loses the match. If neither player can play and no units are left on the field, the player who took more damage loses; equal damage is a draw.
+A played card releases its people at that moment. For the first 10 seconds of a turn they walk at `0.4` per second, then at `0.6`. The opponent's thinking does not stop them. Every `stepMs` (`500`) the server moves them by half a second of their current pace. A player with no legal card passes the turn once they have taken their one card or the deck is empty (`notice` is `passed`). Nobody gets an extra step for that. A card still in the deck is drawn into the hand first, at most once per turn; it cannot be played from the deck. A unit that reaches the other player's wall is removed (`exit`) and deals 1 damage to the player who owns that wall. Damage of 101 loses the match. If neither player can play and no units are left on the field, the player who took more damage loses; equal damage is a draw.
 
 Each message is a full snapshot for one player. `hand` is only that player's cards. `deck` is how many cards remain in the shared deck, not the cards themselves. The opponent's hand is a count.
 
@@ -100,17 +100,17 @@ Each message is a full snapshot for one player. `hand` is only that player's car
   "orderedColor": null,
   "notice": "played",
   "minX": 0,
-  "maxX": 25,
+  "maxX": 12,
   "minY": -3,
   "maxY": 3,
   "cell": 0.5,
   "radius": 0.05,
-  "speed": 1.25,
-  "slowSpeed": 0.75,
-  "fastSpeed": 3.75,
+  "speed": 0.6,
+  "slowSpeed": 0.4,
+  "fastSpeed": 1.8,
   "stepMs": 500,
   "units": [
-    { "id": "p1-1", "player": 1, "color": "yellow", "radius": 0.05, "x": 0, "y": 0.4, "vx": 0.05, "vy": 0.0, "destX": 25, "destY": 1.2 }
+    { "id": "p1-1", "player": 1, "color": "yellow", "radius": 0.05, "x": 0, "y": 0.4, "vx": 0.05, "vy": 0.0, "destX": 12, "destY": 1.2 }
   ],
   "removed": [],
   "winner": null,

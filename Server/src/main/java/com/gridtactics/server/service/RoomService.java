@@ -7,7 +7,6 @@ import com.gridtactics.server.model.GamePhase;
 import com.gridtactics.server.model.PlayerInfo;
 import com.gridtactics.server.model.RoomMessage;
 import com.gridtactics.server.model.RoomState;
-import com.gridtactics.server.model.User;
 import com.gridtactics.server.sim.FieldRules;
 import java.util.List;
 import java.util.Map;
@@ -24,7 +23,6 @@ import org.springframework.stereotype.Service;
 public class RoomService {
 
     private final SimpMessagingTemplate messaging;
-    private final UserService userService;
 
     private final Map<String, RoomState> rooms = new ConcurrentHashMap<>();
     private final Map<String, ScheduledFuture<?>> tickTimers = new ConcurrentHashMap<>();
@@ -33,9 +31,8 @@ public class RoomService {
     private final ScheduledExecutorService scheduler = Executors.newScheduledThreadPool(2);
 
 
-    public RoomService(SimpMessagingTemplate messaging, UserService userService) {
+    public RoomService(SimpMessagingTemplate messaging) {
         this.messaging = messaging;
-        this.userService = userService;
     }
 
     public RoomState createRoom(String roomId, List<PlayerInfo> players) {
@@ -316,9 +313,6 @@ public class RoomService {
     }
 
     private void pushState(RoomState room) {
-        if (room.getPhase() == GamePhase.GAMEOVER) {
-            userService.recordMatchResult(room);
-        }
         sendState(room, 1);
         sendState(room, 2);
     }
@@ -328,19 +322,10 @@ public class RoomService {
         if (key == null) {
             return;
         }
-        messaging.convertAndSend(topic(room, key),
-                RoomMessage.state(room, playerNumber, statsForPlayer(room, playerNumber)));
+        messaging.convertAndSend(topic(room, key), RoomMessage.state(room, playerNumber));
     }
 
     private static String topic(RoomState room, String key) {
         return "/topic/room/" + room.getRoomId() + "/" + key;
-    }
-
-    private User statsForPlayer(RoomState room, int playerNumber) {
-        if (room.getPhase() != GamePhase.GAMEOVER) {
-            return null;
-        }
-        String username = room.getPlayerByNumber(playerNumber).getName();
-        return userService.getStats(username).orElse(null);
     }
 }

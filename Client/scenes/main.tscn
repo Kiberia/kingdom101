@@ -1,6 +1,7 @@
-[gd_scene load_steps=2 format=3]
+[gd_scene load_steps=3 format=3]
 
 [ext_resource type="Script" path="res://scripts/match.gd" id="1_match"]
+[ext_resource type="Script" path="res://scripts/field_view.gd" id="2_field"]
 
 [node name="Match" type="Control"]
 layout_mode = 3
@@ -10,3 +11,176 @@ anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
 script = ExtResource("1_match")
+
+[node name="Field" type="SubViewportContainer" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+script = ExtResource("2_field")
+
+[node name="Hud" type="Control" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+
+[node name="TopWrap" type="MarginContainer" parent="Hud"]
+layout_mode = 1
+anchors_preset = 10
+anchor_right = 1.0
+grow_horizontal = 2
+grow_vertical = 1
+mouse_filter = 2
+theme_override_constants/margin_left = 12
+theme_override_constants/margin_right = 12
+theme_override_constants/margin_top = 12
+
+[node name="TopPanel" type="PanelContainer" parent="Hud/TopWrap"]
+layout_mode = 2
+
+[node name="Top" type="VBoxContainer" parent="Hud/TopWrap/TopPanel"]
+layout_mode = 2
+theme_override_constants/separation = 6
+
+[node name="JoinRow" type="HBoxContainer" parent="Hud/TopWrap/TopPanel/Top"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="UrlEdit" type="LineEdit" parent="Hud/TopWrap/TopPanel/Top/JoinRow"]
+layout_mode = 2
+custom_minimum_size = Vector2(320, 0)
+size_flags_horizontal = 3
+text = "ws://127.0.0.1:8080/ws"
+
+[node name="NameEdit" type="LineEdit" parent="Hud/TopWrap/TopPanel/Top/JoinRow"]
+layout_mode = 2
+custom_minimum_size = Vector2(160, 0)
+placeholder_text = "Имя"
+text = "Игрок"
+
+[node name="JoinButton" type="Button" parent="Hud/TopWrap/TopPanel/Top/JoinRow"]
+layout_mode = 2
+text = "В очередь"
+
+[node name="BotButton" type="Button" parent="Hud/TopWrap/TopPanel/Top/JoinRow"]
+layout_mode = 2
+text = "Против бота"
+
+[node name="Status" type="Label" parent="Hud/TopWrap/TopPanel/Top"]
+layout_mode = 2
+text = "В очередь — живой соперник. Против бота — партия сразу."
+
+[node name="InfoRow" type="HBoxContainer" parent="Hud/TopWrap/TopPanel/Top"]
+layout_mode = 2
+theme_override_constants/separation = 16
+
+[node name="Damage" type="Label" parent="Hud/TopWrap/TopPanel/Top/InfoRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+text = "По вам: 0 / 101    По сопернику: 0 / 101"
+
+[node name="CandleLabel" type="Label" parent="Hud/TopWrap/TopPanel/Top/InfoRow"]
+layout_mode = 2
+text = "Свечка"
+
+[node name="Candle" type="ProgressBar" parent="Hud/TopWrap/TopPanel/Top/InfoRow"]
+visible = false
+layout_mode = 2
+custom_minimum_size = Vector2(180, 18)
+max_value = 10.0
+show_percentage = false
+value = 10.0
+
+[node name="BottomWrap" type="MarginContainer" parent="Hud"]
+layout_mode = 1
+anchors_preset = 12
+anchor_top = 1.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 0
+mouse_filter = 2
+theme_override_constants/margin_left = 12
+theme_override_constants/margin_right = 12
+theme_override_constants/margin_bottom = 12
+
+[node name="BottomPanel" type="PanelContainer" parent="Hud/BottomWrap"]
+layout_mode = 2
+
+[node name="Table" type="VBoxContainer" parent="Hud/BottomWrap/BottomPanel"]
+layout_mode = 2
+theme_override_constants/separation = 6
+
+[node name="DiscardNote" type="Label" parent="Hud/BottomWrap/BottomPanel/Table"]
+layout_mode = 2
+text = "Сброс пуст — первая карта любая"
+
+[node name="DiscardRow" type="HBoxContainer" parent="Hud/BottomWrap/BottomPanel/Table"]
+layout_mode = 2
+
+[node name="HandTitle" type="Label" parent="Hud/BottomWrap/BottomPanel/Table"]
+layout_mode = 2
+text = "Рука"
+
+[node name="HandScroll" type="ScrollContainer" parent="Hud/BottomWrap/BottomPanel/Table"]
+layout_mode = 2
+custom_minimum_size = Vector2(0, 88)
+horizontal_scroll_mode = 1
+vertical_scroll_mode = 0
+
+[node name="HandRow" type="HBoxContainer" parent="Hud/BottomWrap/BottomPanel/Table/HandScroll"]
+layout_mode = 2
+theme_override_constants/separation = 6
+
+[node name="OrderRow" type="HBoxContainer" parent="Hud/BottomWrap/BottomPanel/Table"]
+visible = false
+layout_mode = 2
+theme_override_constants/separation = 6
+
+[node name="OrderTitle" type="Label" parent="Hud/BottomWrap/BottomPanel/Table/OrderRow"]
+layout_mode = 2
+text = "Дама: выберите цвет следующей карты"
+
+[node name="Yellow" type="Button" parent="Hud/BottomWrap/BottomPanel/Table/OrderRow"]
+layout_mode = 2
+custom_minimum_size = Vector2(96, 36)
+text = "жёлтый"
+
+[node name="Green" type="Button" parent="Hud/BottomWrap/BottomPanel/Table/OrderRow"]
+layout_mode = 2
+custom_minimum_size = Vector2(96, 36)
+text = "зелёный"
+
+[node name="Blue" type="Button" parent="Hud/BottomWrap/BottomPanel/Table/OrderRow"]
+layout_mode = 2
+custom_minimum_size = Vector2(96, 36)
+text = "синий"
+
+[node name="Red" type="Button" parent="Hud/BottomWrap/BottomPanel/Table/OrderRow"]
+layout_mode = 2
+custom_minimum_size = Vector2(96, 36)
+text = "красный"
+
+[node name="Cancel" type="Button" parent="Hud/BottomWrap/BottomPanel/Table/OrderRow"]
+layout_mode = 2
+text = "Отмена"
+
+[node name="DeckHeader" type="HBoxContainer" parent="Hud/BottomWrap/BottomPanel/Table"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="DeckLabel" type="Label" parent="Hud/BottomWrap/BottomPanel/Table/DeckHeader"]
+layout_mode = 2
+text = "Колода: 0"
+
+[node name="DrawButton" type="Button" parent="Hud/BottomWrap/BottomPanel/Table/DeckHeader"]
+layout_mode = 2
+disabled = true
+text = "Взять верхнюю"

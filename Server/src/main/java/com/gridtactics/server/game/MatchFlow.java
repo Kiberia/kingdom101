@@ -140,7 +140,7 @@ public final class MatchFlow {
 
     /** Plays one card for a player who does not choose by hand: the bot, or a burnt-out candle. */
     public static String autoPlay(RoomState room, int player, Card card) {
-        String order = CardCatalog.ORDER_RANK.equals(card.rank()) ? favoriteColor(room, player, card) : null;
+        String order = CardCatalog.ordersColor(card) ? favoriteColor(room, player, card) : null;
         return play(room, player, card.color(), card.rank(), order);
     }
 
@@ -173,12 +173,12 @@ public final class MatchFlow {
         if (!fits(room, taken)) {
             return ILLEGAL_CARD;
         }
-        boolean queen = CardCatalog.ORDER_RANK.equals(taken.rank());
+        boolean orders = CardCatalog.ordersColor(taken);
         String order = orderColor == null ? "" : orderColor.trim().toLowerCase();
-        if (queen && !CardCatalog.COLORS.contains(order)) {
+        if (orders && !CardCatalog.COLORS.contains(order)) {
             return CHOOSE_COLOR;
         }
-        room.setOrderedColor(queen ? order : null);
+        room.setOrderedColor(orders ? order : null);
         hand.remove(handIndex);
         room.getDiscard().add(taken);
         List<Circle> spawned = UnitSpawner.spawn(
@@ -192,22 +192,22 @@ public final class MatchFlow {
         room.setRemoved(new ArrayList<>(MotionStep.resolveOverlaps(room.getUnits())));
         int opponent = player == 1 ? 2 : 1;
         int draws = CardCatalog.opponentDraws(taken);
-        if (CardCatalog.COVER_RANK.equals(taken.rank())) {
+        if (CardCatalog.mustCover(taken)) {
             room.setNotice(SIX);
             giveTurn(room, player);
             room.setMustCover(true);
-        } else if (CardCatalog.SKIP_RANK.equals(taken.rank())) {
+        } else if (CardCatalog.skipsOpponent(taken)) {
             room.setNotice(ACE);
             giveTurn(room, player);
         } else if (draws > 0) {
-            room.setNotice(CardCatalog.isRedKing(taken) ? RED_KING : SEVEN);
+            room.setNotice(CardCatalog.hasCardEffect(taken) ? RED_KING : SEVEN);
             giveTurn(room, opponent);
             List<Card> deck = room.getDeck();
             for (int i = 0; i < draws && !deck.isEmpty(); i++) {
                 room.hand(opponent).add(deck.remove(0));
             }
         } else {
-            room.setNotice(queen ? QUEEN : PLAYED);
+            room.setNotice(orders ? QUEEN : PLAYED);
             giveTurn(room, opponent);
         }
         return null;
@@ -439,7 +439,7 @@ public final class MatchFlow {
      */
     private static boolean fits(RoomState room, Card card) {
         Card top = room.topDiscard();
-        if (top == null || CardCatalog.ORDER_RANK.equals(card.rank())) {
+        if (top == null || CardCatalog.ordersColor(card)) {
             return true;
         }
         String color = room.getOrderedColor() != null ? room.getOrderedColor() : top.color();
