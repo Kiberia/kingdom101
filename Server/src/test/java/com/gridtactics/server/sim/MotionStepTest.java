@@ -18,6 +18,7 @@ public final class MotionStepTest {
         laterCircleSurvives();
         sameSidePassesThrough();
         yellowSurvivesFirstHit();
+        yellowVsYellowBothDie();
         redMovesFaster();
         blueWavesOffCenterline();
         returningGreenCollidesWithRed();
@@ -135,6 +136,15 @@ public final class MotionStepTest {
         check(removed.size() == 1 && "e".equals(removed.get(0).id()), "enemy removed");
     }
 
+    private static void yellowVsYellowBothDie() {
+        List<Circle> circles = new ArrayList<>();
+        circles.add(Circle.between("y1", 1, 2.0, 0, 5, 0, "yellow"));
+        circles.add(Circle.between("y2", 2, 2.1, 0, 0, 0, "yellow"));
+        List<Removal> removed = MotionStep.advance(circles);
+        check(circles.isEmpty(), "both yellows gone");
+        check(removed.size() == 2, "two collision removals");
+    }
+
     private static void redMovesFaster() {
         List<Circle> red = new ArrayList<>();
         List<Circle> plain = new ArrayList<>();
@@ -200,13 +210,13 @@ public final class MotionStepTest {
         contains(json, "\"gateY\": [-2, 0, 2]");
         contains(json, "\"waveGapMs\": 500");
         contains(json, "\"spawnMode\": \"gates\"");
-        contains(json, "\"redSpeed\": 1.1");
+        contains(json, "\"redSpeed\": 1.5");
         contains(json, "\"greenHeal\": 1");
         contains(json, "\"yellowExitDamage\": 0.5");
         contains(json, "\"yellowHits\": 2");
         contains(json, "\"blueAmplitude\": 0.25");
         check(FieldRules.MIN_X == 0 && FieldRules.MAX_X == 12, "x");
-        check(ColorEffects.RED_SPEED == 1.1, "red");
+        check(ColorEffects.RED_SPEED == 1.5, "red");
         check(ColorEffects.GREEN_HEAL == 1.0, "green");
         check(ColorEffects.YELLOW_EXIT_DAMAGE == 0.5 && ColorEffects.YELLOW_HITS == 2, "yellow");
         check(ColorEffects.BLUE_AMPLITUDE == 0.25, "blue");

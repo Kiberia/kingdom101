@@ -10,7 +10,7 @@ import java.util.Set;
 /**
  * Moves every circle along its path and resolves contacts inside that motion.
  * Two circles from opposite players collide when their centers are one diameter apart.
- * Yellow units absorb one collision before dying. Same-player pairs pass through.
+ * Yellow absorbs one hit from a non-yellow; yellow vs yellow both die. Same-player pairs pass.
  * The list must be mutable. Circles that reach their destination are removed too.
  */
 public final class MotionStep {
@@ -180,6 +180,11 @@ public final class MotionStep {
             for (int j = i + 1; j < circles.size(); j++) {
                 Circle other = circles.get(j);
                 if (!overlaps(circle, other)) {
+                    continue;
+                }
+                if (ColorEffects.isYellow(circle.getColor()) && ColorEffects.isYellow(other.getColor())) {
+                    doomed.add(circle.getId());
+                    doomed.add(other.getId());
                     continue;
                 }
                 if (circle.takeHit()) {

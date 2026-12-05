@@ -5,7 +5,7 @@ package com.gridtactics.server.sim;
  */
 public final class ColorEffects {
 
-    public static final double RED_SPEED = 1.1;
+    public static final double RED_SPEED = 1.5;
     /** Green heals this much when it reaches home after the enemy wall (no wall damage either way). */
     public static final double GREEN_HEAL = 1.0;
     public static final double YELLOW_EXIT_DAMAGE = 0.5;

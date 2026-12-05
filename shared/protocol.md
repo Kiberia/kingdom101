@@ -79,7 +79,7 @@ Player 1's people run in a straight line from `(0, ay)` to `(12, by)`. Player 2'
 - **`gates`:** `ay` is one of `gateY` (default −2, 0, 2). At most one unit leaves each gate per wave; further units wait `waveGapMs` (default 500).
 - **`wall`:** every unit of the card appears at once; `ay` is any free y in `[-3, 3]`.
 
-People from one card keep their order. A unit collides as a circle of radius 0.05 on the field plane, and only with a unit of the other player. Same-side units pass through each other. Yellow units start with two hits and survive the first collision. Red units move at `redSpeed` (1.1). Blue units follow a sine offset of `blueAmplitude` (0.25). Green units that reach the enemy wall emit `turn` (no heal, no wall damage), run home, then despawn with `exit` and heal their owner by `greenHeal` (1) with no wall damage. Other `exit` wall damage is 1 (0.5 for yellow). Damage values on the snapshot are floating-point. The client shows each unit as a capsule.
+People from one card keep their order. A unit collides as a circle of radius 0.05 on the field plane, and only with a unit of the other player. Same-side units pass through each other. Yellow units start with two hits and survive one collision with a non-yellow; yellow vs yellow both die. Red units move at `redSpeed` (1.5). Blue units follow a sine offset of `blueAmplitude` (0.25). Green units that reach the enemy wall emit `turn` (no heal, no wall damage), run home, then despawn with `exit` and heal their owner by `greenHeal` (1) with no wall damage. Other `exit` wall damage is 1 (0.5 for yellow). Damage values on the snapshot are floating-point. The client shows each unit as a capsule.
 
 Join may send `"spawnMode": "wall"` (or `"gates"`); the first joiner's choice sets the room.
 

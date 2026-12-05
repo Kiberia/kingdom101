@@ -29,7 +29,7 @@ public final class Circle {
     private final double homeY;
     /** Distance traveled along the centerline (blue), or unused for straight movers. */
     private double traveled;
-    /** Hits left before a collision removes this unit. Yellow starts at 2. */
+    /** Hits left before a collision removes this unit. Yellow starts at 2 (vs non-yellow). */
     private int hits;
     /** Green has bounced off the enemy wall and is heading home. */
     private boolean returning;
