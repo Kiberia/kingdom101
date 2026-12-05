@@ -19,4 +19,5 @@ Read both before changing battle flow, hands, turns, truce, rebellion, or match 
 - Play only from the **hand**. One shared deck. Gates are assigned by the spawner; the player does not pick gates when playing a card.
 - Live flow is `MatchFlow` + `UnitSpawner`. `CircleSpawner` is only for `MotionStepTest` openings.
 - Spawn: default `gates` (3 gates + waves); mode `wall` = all units at once anywhere on the home wall.
+- Colors: red ×1.1 speed; green turns at enemy wall, heals 1 only on home return; yellow 2 hits + 0.5 exit; blue sine 0.25.
 - Empty hand → truce even if the shared deck still has cards. See `handoff.md`.

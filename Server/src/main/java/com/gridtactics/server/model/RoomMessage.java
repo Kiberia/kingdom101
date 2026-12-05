@@ -14,8 +14,8 @@ public class RoomMessage {
     private int you;
     private boolean yourTurn;
     private boolean canPlay;
-    private int damage1;
-    private int damage2;
+    private double damage1;
+    private double damage2;
     private int losingDamage;
     private List<Card> hand;
     private int deck;
@@ -203,11 +203,11 @@ public class RoomMessage {
         return canPlay;
     }
 
-    public int getDamage1() {
+    public double getDamage1() {
         return damage1;
     }
 
-    public int getDamage2() {
+    public double getDamage2() {
         return damage2;
     }
 

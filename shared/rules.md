@@ -43,9 +43,18 @@ Truce does **not** require an empty deck — empty hand alone closes the round (
 
 ## Combat
 
-- Opposing units that touch: both removed, no life damage.
-- Unit reaches the enemy wall (`exit`): **1** damage to the wall’s owner.
+- Opposing units that touch: both take a hit; a unit with no hits left is removed. No life damage from collisions.
+- Unit reaches the enemy wall (`exit`): wall damage and optional heal depend on color (see below).
 - Same-side units from one card do not cross each other’s paths (`UnitSpawner` pairing of start/dest order).
+
+### Color traits
+
+| Color | Effect |
+|-------|--------|
+| Red | Moves at **1.1×** normal speed |
+| Green | Touches enemy wall with **no** damage, runs home; on home wall heals owner by **1** and despawns. Still collides on the way (e.g. chased by red, or head-on into an enemy green) |
+| Yellow | Survives **two** collision hits; exit deals only **0.5** wall damage |
+| Blue | Path is a sine wave (amplitude **0.25**) across the centerline to the destination |
 
 ## Vocabulary
 

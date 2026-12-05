@@ -22,8 +22,8 @@ public final class MatchSimulator {
 
     public record Result(
             String winner,
-            int damage1,
-            int damage2,
+            double damage1,
+            double damage2,
             int rounds,
             int steps,
             int plays,
@@ -97,8 +97,8 @@ public final class MatchSimulator {
         int p2 = 0;
         int draw = 0;
         int aborted = 0;
-        long damage1 = 0;
-        long damage2 = 0;
+        double damage1 = 0;
+        double damage2 = 0;
         long rounds = 0;
         long steps = 0;
         long plays = 0;

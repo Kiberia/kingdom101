@@ -35,13 +35,13 @@ public class RoomState {
     private int roundStarter = 1;
     /** Who opens the next deal: round winner, or player 1 at match start. */
     private int nextRoundStarter = 1;
-    private int damage1AtRoundStart;
-    private int damage2AtRoundStart;
+    private double damage1AtRoundStart;
+    private double damage2AtRoundStart;
     private double baseSpeed = FieldRules.SPEED;
     private double speed = FieldRules.SPEED;
     private long turnStartedMs;
-    private int damage1;
-    private int damage2;
+    private double damage1;
+    private double damage2;
     private int nextUnitSerial = 1;
     private String notice = "";
     private int turnToken;
@@ -219,19 +219,19 @@ public class RoomState {
         this.nextRoundStarter = nextRoundStarter;
     }
 
-    public int getDamage1AtRoundStart() {
+    public double getDamage1AtRoundStart() {
         return damage1AtRoundStart;
     }
 
-    public void setDamage1AtRoundStart(int damage1AtRoundStart) {
+    public void setDamage1AtRoundStart(double damage1AtRoundStart) {
         this.damage1AtRoundStart = damage1AtRoundStart;
     }
 
-    public int getDamage2AtRoundStart() {
+    public double getDamage2AtRoundStart() {
         return damage2AtRoundStart;
     }
 
-    public void setDamage2AtRoundStart(int damage2AtRoundStart) {
+    public void setDamage2AtRoundStart(double damage2AtRoundStart) {
         this.damage2AtRoundStart = damage2AtRoundStart;
     }
 
@@ -300,27 +300,27 @@ public class RoomState {
         speed = slow ? FieldRules.SLOW_SPEED : baseSpeed;
     }
 
-    public int getDamage1() {
+    public double getDamage1() {
         return damage1;
     }
 
-    public int getDamage2() {
+    public double getDamage2() {
         return damage2;
     }
 
-    public void setDamage1(int damage1) {
+    public void setDamage1(double damage1) {
         this.damage1 = damage1;
     }
 
-    public void setDamage2(int damage2) {
+    public void setDamage2(double damage2) {
         this.damage2 = damage2;
     }
 
-    public void addDamage(int player, int amount) {
+    public void addDamage(int player, double amount) {
         if (player == 1) {
-            damage1 += amount;
+            damage1 = Math.max(0, damage1 + amount);
         } else if (player == 2) {
-            damage2 += amount;
+            damage2 = Math.max(0, damage2 + amount);
         } else {
             throw new IllegalArgumentException("No player " + player + " in " + roomId);
         }

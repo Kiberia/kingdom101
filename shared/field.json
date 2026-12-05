@@ -13,5 +13,10 @@
   "stepMs": 500,
   "gateY": [-2, 0, 2],
   "waveGapMs": 500,
-  "spawnMode": "gates"
+  "spawnMode": "gates",
+  "redSpeed": 1.1,
+  "greenHeal": 1,
+  "yellowExitDamage": 0.5,
+  "yellowHits": 2,
+  "blueAmplitude": 0.25
 }

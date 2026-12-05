@@ -5,6 +5,7 @@ import com.gridtactics.server.model.Circle;
 import com.gridtactics.server.model.GamePhase;
 import com.gridtactics.server.model.Removal;
 import com.gridtactics.server.model.RoomState;
+import com.gridtactics.server.sim.ColorEffects;
 import com.gridtactics.server.sim.FieldRules;
 import com.gridtactics.server.sim.MotionStep;
 import java.util.ArrayList;
@@ -364,7 +365,9 @@ public final class MatchFlow {
     /**
      * One tick of the field. Distance is half a second of the current pace.
      * One {@link com.gridtactics.server.sim.FieldRules#STEP} every tick is 0.1 per second.
-     * A unit that reaches the far wall deals 1 damage to that wall's owner.
+     * A unit that reaches the far wall deals color-based wall damage (yellow half; green none).
+     * Green {@link Removal#TURN}s at the enemy wall with no heal, runs home, then on home
+     * {@link Removal#EXIT} heals its owner by {@link ColorEffects#GREEN_HEAL}.
      */
     public static void march(RoomState room) {
         march(room, System.currentTimeMillis());
@@ -378,7 +381,7 @@ public final class MatchFlow {
         List<Removal> removed = new ArrayList<>(MotionStep.advance(room.getUnits(), steps));
         for (Removal removal : removed) {
             if (Removal.EXIT.equals(removal.reason())) {
-                room.addDamage(removal.player() == 1 ? 2 : 1, 1);
+                applyExit(room, removal);
             }
         }
         room.setStep(room.getStep() + 1);
@@ -391,6 +394,15 @@ public final class MatchFlow {
             finish(room, "1");
         }
         room.setRemoved(removed);
+    }
+
+    private static void applyExit(RoomState room, Removal removal) {
+        if (ColorEffects.isGreen(removal.color())) {
+            room.addDamage(removal.player(), -ColorEffects.GREEN_HEAL);
+            return;
+        }
+        int wallOwner = removal.player() == 1 ? 2 : 1;
+        room.addDamage(wallOwner, ColorEffects.exitWallDamage(removal.color()));
     }
 
     /**
@@ -489,7 +501,7 @@ public final class MatchFlow {
         room.refreshPace(System.currentTimeMillis());
         room.setTurnDeadlineMs(0);
         room.setNotice(TRUCE);
-        int taken = holder == 1 ? room.getDamage1() : room.getDamage2();
+        double taken = holder == 1 ? room.getDamage1() : room.getDamage2();
         if (taken >= CardCatalog.LOSING_DAMAGE) {
             finish(room, holder == 1 ? "2" : "1");
         }
@@ -535,11 +547,11 @@ public final class MatchFlow {
      * Equal damage keeps the same opener.
      */
     private static void noteRushRoundWinner(RoomState room) {
-        int gained1 = room.getDamage1() - room.getDamage1AtRoundStart();
-        int gained2 = room.getDamage2() - room.getDamage2AtRoundStart();
-        if (gained1 < gained2) {
+        double gained1 = room.getDamage1() - room.getDamage1AtRoundStart();
+        double gained2 = room.getDamage2() - room.getDamage2AtRoundStart();
+        if (gained1 < gained2 - 1e-9) {
             room.setNextRoundStarter(1);
-        } else if (gained2 < gained1) {
+        } else if (gained2 < gained1 - 1e-9) {
             room.setNextRoundStarter(2);
         } else {
             room.setNextRoundStarter(room.getRoundStarter());

@@ -17,6 +17,11 @@ public final class MotionStepTest {
         parallelMissExits();
         laterCircleSurvives();
         sameSidePassesThrough();
+        yellowSurvivesFirstHit();
+        redMovesFaster();
+        blueWavesOffCenterline();
+        returningGreenCollidesWithRed();
+        returningGreenCollidesWithOncomingGreen();
         fieldFileMatchesRules();
         openingsFinish();
         System.out.println("ok");
@@ -119,6 +124,65 @@ public final class MotionStepTest {
         check(removed.isEmpty(), "no removal");
     }
 
+    private static void yellowSurvivesFirstHit() {
+        List<Circle> circles = new ArrayList<>();
+        circles.add(Circle.between("y", 1, 2.0, 0, 5, 0, "yellow"));
+        circles.add(Circle.between("e", 2, 2.1, 0, 0, 0, "red"));
+        check(circles.get(0).getHits() == 2, "yellow starts with two hits");
+        List<Removal> removed = MotionStep.advance(circles);
+        check(circles.size() == 1 && "y".equals(circles.get(0).getId()), "yellow remains");
+        check(circles.get(0).getHits() == 1, "one hit left");
+        check(removed.size() == 1 && "e".equals(removed.get(0).id()), "enemy removed");
+    }
+
+    private static void redMovesFaster() {
+        List<Circle> red = new ArrayList<>();
+        List<Circle> plain = new ArrayList<>();
+        red.add(Circle.between("r", 1, 0, 0, 12, 0, "red"));
+        plain.add(Circle.between("p", 1, 0, 0, 12, 0, "green"));
+        MotionStep.advance(red, 1);
+        MotionStep.advance(plain, 1);
+        check(red.get(0).getX() > plain.get(0).getX() + 1e-6, "red outruns green");
+        near(red.get(0).getX(), FieldRules.STEP * ColorEffects.RED_SPEED, 1e-9);
+    }
+
+    private static void blueWavesOffCenterline() {
+        List<Circle> circles = new ArrayList<>();
+        circles.add(Circle.between("b", 1, 0, 0, 12, 0, "blue"));
+        MotionStep.advance(circles, 60);
+        Circle blue = circles.get(0);
+        check(Math.abs(blue.getY()) > 0.05, "blue leaves the centerline");
+        check(Math.abs(blue.getY()) <= ColorEffects.BLUE_AMPLITUDE + 1e-6, "within amplitude");
+    }
+
+    private static void returningGreenCollidesWithRed() {
+        List<Circle> circles = new ArrayList<>();
+        Circle green = Circle.between("g", 1, 6, 0, 12, 0, "green");
+        check(green.beginReturn(), "headed home");
+        circles.add(green);
+        circles.add(Circle.between("r", 2, 5.9, 0, 0, 0, "red"));
+        List<Removal> removed = MotionStep.advance(circles, 4);
+        check(circles.isEmpty(), "both die on contact");
+        check(removed.stream().anyMatch(r -> "g".equals(r.id()) && Removal.COLLISION.equals(r.reason())),
+                "green collision");
+        check(removed.stream().anyMatch(r -> "r".equals(r.id()) && Removal.COLLISION.equals(r.reason())),
+                "red collision");
+    }
+
+    private static void returningGreenCollidesWithOncomingGreen() {
+        List<Circle> circles = new ArrayList<>();
+        Circle homebound = Circle.between("home", 1, 6, 0, 12, 0, "green");
+        check(homebound.beginReturn(), "returning");
+        circles.add(homebound);
+        circles.add(Circle.between("out", 2, 5.9, 0, 0, 0, "green"));
+        List<Removal> removed = MotionStep.advance(circles, 4);
+        check(circles.isEmpty(), "head-on greens wipe");
+        check(removed.size() >= 2, "both removed");
+        for (Removal removal : removed) {
+            check(Removal.COLLISION.equals(removal.reason()), removal.id());
+        }
+    }
+
     private static void fieldFileMatchesRules() throws Exception {
         String json = Files.readString(Path.of("shared", "field.json"));
         contains(json, "\"minX\": 0");
@@ -136,7 +200,16 @@ public final class MotionStepTest {
         contains(json, "\"gateY\": [-2, 0, 2]");
         contains(json, "\"waveGapMs\": 500");
         contains(json, "\"spawnMode\": \"gates\"");
+        contains(json, "\"redSpeed\": 1.1");
+        contains(json, "\"greenHeal\": 1");
+        contains(json, "\"yellowExitDamage\": 0.5");
+        contains(json, "\"yellowHits\": 2");
+        contains(json, "\"blueAmplitude\": 0.25");
         check(FieldRules.MIN_X == 0 && FieldRules.MAX_X == 12, "x");
+        check(ColorEffects.RED_SPEED == 1.1, "red");
+        check(ColorEffects.GREEN_HEAL == 1.0, "green");
+        check(ColorEffects.YELLOW_EXIT_DAMAGE == 0.5 && ColorEffects.YELLOW_HITS == 2, "yellow");
+        check(ColorEffects.BLUE_AMPLITUDE == 0.25, "blue");
         check(FieldRules.MIN_Y == -3 && FieldRules.MAX_Y == 3, "y");
         check(FieldRules.RADIUS == 0.05, "radius");
         check(FieldRules.STEP == 0.05, "step");

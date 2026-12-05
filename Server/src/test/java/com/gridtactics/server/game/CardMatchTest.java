@@ -4,6 +4,7 @@ import com.gridtactics.server.model.Card;
 import com.gridtactics.server.model.Circle;
 import com.gridtactics.server.model.GamePhase;
 import com.gridtactics.server.model.PlayerInfo;
+import com.gridtactics.server.model.Removal;
 import com.gridtactics.server.model.RoomState;
 import com.gridtactics.server.sim.FieldRules;
 import java.nio.file.Files;
@@ -26,6 +27,8 @@ public final class CardMatchTest {
         passLeavesUnitsWhereTheyAre();
         marchMovesBothSides();
         arrivalDealsOneDamage();
+        yellowExitDealsHalfDamage();
+        greenExitHealsOwner();
         damageOf101Loses();
         stallGivesTheLeadToTheLessDamagedPlayer();
         emptyHandDeclaresTruce();
@@ -228,6 +231,34 @@ public final class CardMatchTest {
         check(room.getDamage2() == 1, "player 2 wall");
         check(room.getDamage1() == 0, "player 1 untouched");
         check(room.getTurn() == 1, "wall hit is not a turn");
+    }
+
+    private static void yellowExitDealsHalfDamage() {
+        RoomState room = room("yellow-exit");
+        room.getUnits().add(Circle.between("y", 1, 5 - FieldRules.STEP, 0, 5, 0, "yellow"));
+        MatchFlow.march(room);
+        check(room.getUnits().isEmpty(), "left");
+        near(room.getDamage2(), 0.5, 1e-9);
+        check(room.getDamage1() == 0, "no self damage");
+    }
+
+    private static void greenExitHealsOwner() {
+        RoomState room = room("green-exit");
+        room.setDamage1(3);
+        room.getUnits().add(Circle.between("g", 1, 0, 0, 5, 0, "green"));
+        room.getUnits().get(0).setX(5 - FieldRules.STEP);
+        MatchFlow.march(room);
+        check(room.getUnits().size() == 1, "turns for home");
+        check(room.getUnits().get(0).isReturning(), "returning");
+        near(room.getDamage2(), 0.0, 1e-9);
+        near(room.getDamage1(), 3.0, 1e-9);
+        check(Removal.TURN.equals(room.getRemoved().get(0).reason()), "turn notice");
+        for (int i = 0; i < 40 && !room.getUnits().isEmpty(); i++) {
+            MatchFlow.march(room);
+        }
+        check(room.getUnits().isEmpty(), "despawns at home");
+        near(room.getDamage2(), 0.0, 1e-9);
+        near(room.getDamage1(), 2.0, 1e-9);
     }
 
     private static void damageOf101Loses() {
