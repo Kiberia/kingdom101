@@ -142,7 +142,7 @@ public final class MatchSimulator {
         if (card == null && room.isMustCover()) {
             MatchFlow.drawUntilPlayable(room, player);
             card = MatchFlow.randomLegal(room, player);
-        } else if (card == null && !room.isDrewThisTurn() && !room.getDeck().isEmpty()) {
+        } else if (card == null && MatchFlow.canDraw(room)) {
             MatchFlow.draw(room, player);
             card = MatchFlow.randomLegal(room, player);
         }
@@ -165,17 +165,13 @@ public final class MatchSimulator {
         while (room.getPhase() == GamePhase.BATTLE
                 && !MatchFlow.canPlay(room, room.getTurn())
                 && guard < 2) {
-            if (canDraw(room)) {
+            if (MatchFlow.canDraw(room)) {
                 break;
             }
             MatchFlow.pass(room);
             guard++;
         }
         MatchFlow.settle(room);
-    }
-
-    private static boolean canDraw(RoomState room) {
-        return !room.getDeck().isEmpty() && (room.isMustCover() || !room.isDrewThisTurn());
     }
 
     private static long fieldTick(RoomState room, long now) {

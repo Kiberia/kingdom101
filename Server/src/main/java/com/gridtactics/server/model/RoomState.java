@@ -35,8 +35,6 @@ public class RoomState {
     private int roundStarter = 1;
     /** Who opens the next deal: round winner, or player 1 at match start. */
     private int nextRoundStarter = 1;
-    private double damage1AtRoundStart;
-    private double damage2AtRoundStart;
     private double baseSpeed = FieldRules.SPEED;
     private double speed = FieldRules.SPEED;
     private long turnStartedMs;
@@ -217,22 +215,6 @@ public class RoomState {
 
     public void setNextRoundStarter(int nextRoundStarter) {
         this.nextRoundStarter = nextRoundStarter;
-    }
-
-    public double getDamage1AtRoundStart() {
-        return damage1AtRoundStart;
-    }
-
-    public void setDamage1AtRoundStart(double damage1AtRoundStart) {
-        this.damage1AtRoundStart = damage1AtRoundStart;
-    }
-
-    public double getDamage2AtRoundStart() {
-        return damage2AtRoundStart;
-    }
-
-    public void setDamage2AtRoundStart(double damage2AtRoundStart) {
-        this.damage2AtRoundStart = damage2AtRoundStart;
     }
 
     public double getSpeed() {

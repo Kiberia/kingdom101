@@ -30,15 +30,21 @@ public final class CardMatchTest {
         yellowExitDealsHalfDamage();
         greenExitHealsOwner();
         damageOf101Loses();
-        stallGivesTheLeadToTheLessDamagedPlayer();
+        simultaneous101IsDraw();
+        hitting101InOpenRoundClosesRoundAndWaitsForFieldToDraw();
+        truceOver101WaitsForRemainingUnitsToDraw();
+        returningGreenCanSaveFrom101BeforeFieldClears();
+        emptyDeckReshufflesDiscardExceptTop();
+        sevenReshufflesDeckMidDraw();
+        openRoundWithEmptyDeckReshufflesInsteadOfRushing();
         emptyHandDeclaresTruce();
         emptyHandClosesRoundWhileDeckHasCards();
         truceWinnerOpensNextRound();
         bothHandsFullDoNotTruce();
         halfDamageCanEndTheMatch();
         closedRoundWaitsForUnitsThenKeepsDamage();
-        emptyDeckWithNoMovesRushesThenRedeals();
-        rushLessDamageOpensNextRound();
+        closedRoundWaitsForPendingGateWaves();
+        sixAsLastCardReshufflesDiscardBeforeTruce();
         openingOfATurnIsHalfSpeed();
         timeoutDrawsAndPasses();
         timeoutWithEmptyDeckJustPasses();
@@ -272,17 +278,134 @@ public final class CardMatchTest {
         check(room.getPhase() == GamePhase.GAMEOVER, "over");
     }
 
-    private static void stallGivesTheLeadToTheLessDamagedPlayer() {
-        RoomState room = room("stall");
+    private static void simultaneous101IsDraw() {
+        RoomState room = room("draw-101");
+        room.setDamage1(100);
+        room.setDamage2(100);
+        room.getUnits().add(Circle.between("a", 1, 5 - FieldRules.STEP, 1, 5, 1));
+        room.getUnits().add(Circle.between("b", 2, FieldRules.STEP, -1, 0, -1));
+        MatchFlow.march(room);
+        check(room.getDamage1() == 101 && room.getDamage2() == 101, "both crossed 101");
+        check(room.getPhase() == GamePhase.GAMEOVER, "match ended");
+        check("draw".equals(room.getWinner()), "simultaneous 101 is draw");
+    }
+
+    private static void hitting101InOpenRoundClosesRoundAndWaitsForFieldToDraw() {
+        RoomState room = room("resolve-draw");
+        room.setDamage1(100);
+        room.setDamage2(100);
+        room.hand(1).add(CardCatalog.card("red", "8"));
+        room.hand(2).add(CardCatalog.card("blue", "9"));
+        room.getUnits().add(Circle.between("a", 1, 12 - FieldRules.STEP, 1, 12, 1));
+        room.getUnits().add(Circle.between("b", 2, 2.0, -1, 0, -1));
+        MatchFlow.march(room);
+        check(room.getDamage2() == 101 && room.getDamage1() == 100, "player 2 hit 101 first");
+        check(room.getPhase() == GamePhase.BATTLE, "waits for remaining unit on field");
+        check(room.isRoundClosed(), "round closed immediately");
+        check(Math.abs(room.getSpeed() - FieldRules.FAST_SPEED) < 1e-9, "fast resolve");
+        check(MatchFlow.ROUND_CLOSED.equals(MatchFlow.play(room, 1, "red", "8")), "no plays once closed");
+        for (int i = 0; i < 10 && room.getPhase() == GamePhase.BATTLE; i++) {
+            MatchFlow.march(room);
+        }
+        check(room.getUnits().isEmpty(), "field cleared");
+        check(room.getDamage1() == 101 && room.getDamage2() == 101, "second unit also scored");
+        check(room.getPhase() == GamePhase.GAMEOVER, "ended after field cleared");
+        check("draw".equals(room.getWinner()), "draw across round finalization");
+    }
+
+    private static void truceOver101WaitsForRemainingUnitsToDraw() {
+        RoomState room = room("truce-resolve-draw");
+        room.setDamage1(100);
+        room.setDamage2(96);
+        room.hand(2).add(CardCatalog.card("red", "ace"));
+        room.getUnits().add(Circle.between("b", 2, 2.0, 0, 0, 0));
+        check(MatchFlow.truce(room), "truce");
+        check(room.getDamage2() == 101, "rebellion pushed player 2 to 101");
+        check(room.getPhase() == GamePhase.BATTLE, "waits for player 2 unit on field");
+        for (int i = 0; i < 10 && room.getPhase() == GamePhase.BATTLE; i++) {
+            MatchFlow.march(room);
+        }
+        check(room.getUnits().isEmpty(), "field cleared");
+        check(room.getDamage1() == 101, "player 2 unit scored 101 on player 1");
+        check(room.getPhase() == GamePhase.GAMEOVER, "ended after field cleared");
+        check("draw".equals(room.getWinner()), "truce + remaining unit draw");
+    }
+
+    private static void returningGreenCanSaveFrom101BeforeFieldClears() {
+        RoomState room = room("green-save");
+        room.setDamage2(100);
+        room.getUnits().add(Circle.between("a", 1, 12 - FieldRules.STEP, 1, 12, 1));
+        Circle green = Circle.between("g", 2, 12, -1, 0, -1, "green");
+        green.setX(0);
+        green.beginReturn();
+        green.setX(12 - 1.5);
+        room.getUnits().add(green);
+        MatchFlow.march(room);
+        check(room.getDamage2() == 101, "crossed 101");
+        check(room.isRoundClosed() && room.getPhase() == GamePhase.BATTLE, "closed, green still running home");
+        for (int i = 0; i < 10 && !room.getUnits().isEmpty(); i++) {
+            MatchFlow.march(room);
+        }
+        check(room.getUnits().isEmpty(), "green reached home");
+        check(room.getDamage2() == 100, "green healed back under 101");
+        check(room.getPhase() == GamePhase.BATTLE, "still alive");
+        MatchFlow.settle(room);
+        check(room.getRound() == 2, "next round dealt");
+    }
+
+    private static void emptyDeckReshufflesDiscardExceptTop() {
+        RoomState room = room("reshuffle");
+        room.hand(1).add(CardCatalog.card("blue", "7"));
+        room.hand(2).add(CardCatalog.card("green", "8"));
+        room.getDiscard().add(CardCatalog.card("red", "9"));
+        room.getDiscard().add(CardCatalog.card("yellow", "10"));
+        room.getDiscard().add(CardCatalog.card("yellow", "6"));
+        room.getDeck().add(CardCatalog.card("red", "jack"));
+        check(MatchFlow.draw(room, 1) == null, "draw last deck card");
+        check(room.hand(1).size() == 2, "player drew the last card");
+        check("jack".equals(room.hand(1).get(1).rank()), "drew top of old deck");
+        check(room.getDiscard().size() == 1, "only top discard stays on the table");
+        check("yellow".equals(room.topDiscard().color()) && "6".equals(room.topDiscard().rank()), "top discard preserved");
+        check(room.getDeck().size() == 2, "discard beneath top reshuffled into deck");
+        Set<String> ids = new HashSet<>();
+        for (Card card : room.getDeck()) {
+            ids.add(card.color() + ":" + card.rank());
+        }
+        check(ids.contains("red:9") && ids.contains("yellow:10"), "recycled exact non-hand non-top cards");
+        check(!ids.contains("yellow:6") && !ids.contains("blue:7") && !ids.contains("green:8"),
+                "hands and top discard stay out of deck");
+    }
+
+    private static void sevenReshufflesDeckMidDraw() {
+        RoomState room = room("seven-reshuffle");
+        room.hand(1).add(CardCatalog.card("blue", "7"));
+        room.hand(1).add(CardCatalog.card("red", "8"));
+        room.hand(2).add(CardCatalog.card("green", "9"));
+        room.getDiscard().add(CardCatalog.card("yellow", "10"));
+        room.getDiscard().add(CardCatalog.card("blue", "king"));
+        room.getDeck().add(CardCatalog.card("yellow", "6"));
+        check(MatchFlow.play(room, 1, "blue", "7") == null, "play seven");
+        check(room.hand(2).size() == 3, "opponent drew two across reshuffle");
+        check(room.getDeck().size() == 1, "remaining recycled card stays in deck");
+        check(room.getDiscard().size() == 1 && "7".equals(room.topDiscard().rank()), "seven stays on top of discard");
+    }
+
+    private static void openRoundWithEmptyDeckReshufflesInsteadOfRushing() {
+        RoomState room = room("no-rush");
+        room.getDiscard().add(CardCatalog.card("red", "9"));
+        room.getDiscard().add(CardCatalog.card("green", "10"));
         room.getDiscard().add(CardCatalog.card("yellow", "6"));
         room.hand(1).add(CardCatalog.card("blue", "7"));
         room.hand(2).add(CardCatalog.card("green", "8"));
         room.setDamage2(4);
         room.getUnits().add(Circle.between("a", 1, 1, 0, 5, 0));
         MatchFlow.settle(room);
-        check(room.getSpeed() == FieldRules.FAST_SPEED, "rush");
-        check(room.getDamage2() == 4, "damage waits for the walls");
-        check(room.getRound() == 1, "round waits too");
+        check(room.getRound() == 1, "round does not redeal");
+        check(!room.isRoundClosed(), "round stays open");
+        check(Math.abs(room.getSpeed() - FieldRules.FAST_SPEED) > 1e-6, "no rush speed");
+        check(room.getDeck().size() == 2, "discard beneath top reshuffled into deck");
+        check(room.getDiscard().size() == 1 && "6".equals(room.topDiscard().rank()), "top discard stays");
+        check(MatchFlow.canDraw(room), "players can draw again");
     }
 
     private static void emptyHandDeclaresTruce() {
@@ -385,37 +508,31 @@ public final class CardMatchTest {
         check(room.getTurn() == 1, "emptier (player 1) opens");
     }
 
-    private static void emptyDeckWithNoMovesRushesThenRedeals() {
-        RoomState room = room("redeal");
-        room.setDamage2(4);
+    private static void closedRoundWaitsForPendingGateWaves() {
+        RoomState room = room("close-waves");
+        room.hand(1).add(CardCatalog.card("yellow", "7"));
+        room.hand(2).add(CardCatalog.card("red", "8"));
+        check(MatchFlow.play(room, 1, "yellow", "7") == null, "play seven");
+        check(room.getUnits().size() == FieldRules.GATE_COUNT, "first wave");
+        check(room.getPendingSpawns().size() == 4, "later waves waiting");
+        check(MatchFlow.truce(room), "truce closes round");
+        room.getUnits().clear();
         MatchFlow.settle(room);
-        check(room.getRound() == 2, "new round");
-        check(room.hand(1).size() == 4 && room.hand(2).size() == 4, "dealt again");
-        check(room.getDeck().size() == 28, "shared deck again");
-        check(room.getDamage2() == 4, "damage carries");
-        check(Math.abs(room.getSpeed() - FieldRules.SLOW_SPEED) < 1e-9, "new round opens in slow time");
-        check(room.getUnits().isEmpty(), "field cleared");
-        check(room.getTurn() == 1, "less damage this round opens");
+        check(room.getRound() == 1, "does not redeal while gate waves are still pending");
+        room.getPendingSpawns().clear();
+        MatchFlow.settle(room);
+        check(room.getRound() == 2, "redeals once units and pending waves are empty");
     }
 
-    private static void rushLessDamageOpensNextRound() {
-        RoomState room = room("rush-opener");
-        MatchFlow.deal(room);
-        room.hand(1).clear();
-        room.hand(2).clear();
-        room.getDeck().clear();
-        room.getDiscard().clear();
-        room.getDiscard().add(CardCatalog.card("red", "6"));
-        room.hand(1).add(CardCatalog.card("yellow", "jack"));
-        room.hand(2).add(CardCatalog.card("blue", "jack"));
-        room.setDamage1AtRoundStart(room.getDamage1());
-        room.setDamage2AtRoundStart(room.getDamage2());
-        room.setRoundStarter(1);
-        room.addDamage(1, 5);
-        check(!MatchFlow.canPlay(room, 1) && !MatchFlow.canPlay(room, 2), "no legal plays");
-        MatchFlow.settle(room);
-        check(room.getRound() == 2, "rushed into a new round");
-        check(room.getTurn() == 2, "player 2 took less damage that round");
+    private static void sixAsLastCardReshufflesDiscardBeforeTruce() {
+        RoomState room = room("six-last-reshuffle");
+        room.getDiscard().add(CardCatalog.card("blue", "9"));
+        room.hand(1).add(CardCatalog.card("blue", "6"));
+        room.hand(2).add(CardCatalog.card("red", "8"));
+        check(MatchFlow.play(room, 1, "blue", "6") == null, "play six");
+        check(room.getDeck().size() == 1, "old discard recycled into deck");
+        check(!MatchFlow.truce(room), "must still cover six from reshuffled deck");
+        check(!room.isRoundClosed(), "round stays open");
     }
 
     private static void openingOfATurnIsHalfSpeed() {

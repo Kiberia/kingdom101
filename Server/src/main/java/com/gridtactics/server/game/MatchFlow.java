@@ -32,7 +32,6 @@ public final class MatchFlow {
     public static final String PASSED = "passed";
     public static final String TIMEOUT = "timeout";
     public static final String TRUCE = "truce";
-    public static final String RUSH = "rush";
     public static final String ROUND = "round";
 
     public static final String NOT_YOUR_TURN = "not_your_turn";
@@ -84,8 +83,6 @@ public final class MatchFlow {
         }
         room.setTurn(starter);
         room.setRoundStarter(starter);
-        room.setDamage1AtRoundStart(room.getDamage1());
-        room.setDamage2AtRoundStart(room.getDamage2());
         room.setRoundClosed(false);
         room.setMustCover(false);
         room.setOrderedColor(null);
@@ -104,6 +101,54 @@ public final class MatchFlow {
 
     public static boolean canPlay(RoomState room, int player) {
         return room.getPhase() == GamePhase.BATTLE && firstLegal(room, player) != null;
+    }
+
+    /**
+     * True when the active player may draw from the shared deck (reshuffling the discard pile
+     * beneath the top card if needed). One draw per turn, except while covering a six.
+     */
+    public static boolean canDraw(RoomState room) {
+        if (room.getPhase() != GamePhase.BATTLE || room.isRoundClosed()) {
+            return false;
+        }
+        if (!room.isMustCover() && room.isDrewThisTurn()) {
+            return false;
+        }
+        return !room.getDeck().isEmpty() || room.getDiscard().size() > 1;
+    }
+
+    /**
+     * When the shared deck is empty during an open round, shuffle every card in the discard
+     * pile except the current top card back into the deck.
+     *
+     * @return true when at least one card was moved back into the deck
+     */
+    public static boolean replenishDeck(RoomState room) {
+        if (room.isRoundClosed() || !room.getDeck().isEmpty()) {
+            return false;
+        }
+        List<Card> discard = room.getDiscard();
+        if (discard.size() <= 1) {
+            return false;
+        }
+        Card top = discard.get(discard.size() - 1);
+        List<Card> recycled = new ArrayList<>(discard.subList(0, discard.size() - 1));
+        discard.clear();
+        discard.add(top);
+        Collections.shuffle(recycled, room.getRandom());
+        room.getDeck().addAll(recycled);
+        return true;
+    }
+
+    private static Card takeFromDeck(RoomState room) {
+        replenishDeck(room);
+        List<Card> deck = room.getDeck();
+        if (deck.isEmpty()) {
+            return null;
+        }
+        Card card = deck.remove(0);
+        replenishDeck(room);
+        return card;
     }
 
     /** The first card this player may play. Only the hand counts. */
@@ -325,13 +370,19 @@ public final class MatchFlow {
         } else if (draws > 0) {
             room.setNotice(CardCatalog.hasCardEffect(taken) ? RED_KING : SEVEN);
             giveTurn(room, opponent);
-            List<Card> deck = room.getDeck();
-            for (int i = 0; i < draws && !deck.isEmpty(); i++) {
-                room.hand(opponent).add(deck.remove(0));
+            for (int i = 0; i < draws; i++) {
+                Card drawn = takeFromDeck(room);
+                if (drawn == null) {
+                    break;
+                }
+                room.hand(opponent).add(drawn);
             }
         } else {
             room.setNotice(orders ? QUEEN : PLAYED);
             giveTurn(room, opponent);
+        }
+        if (!hand.isEmpty() || room.isMustCover()) {
+            replenishDeck(room);
         }
         return null;
     }
@@ -344,7 +395,6 @@ public final class MatchFlow {
         if (blocked != null) {
             return blocked;
         }
-        List<Card> deck = room.getDeck();
         if (room.isMustCover()) {
             if (canPlay(room, player)) {
                 return MUST_PLAY;
@@ -352,10 +402,11 @@ public final class MatchFlow {
         } else if (room.isDrewThisTurn()) {
             return ALREADY_DREW;
         }
-        if (deck.isEmpty()) {
+        Card drawn = takeFromDeck(room);
+        if (drawn == null) {
             return EMPTY_DECK;
         }
-        room.hand(player).add(deck.remove(0));
+        room.hand(player).add(drawn);
         room.setDrewThisTurn(true);
         room.setRemoved(List.of());
         room.setNotice(DREW);
@@ -388,12 +439,49 @@ public final class MatchFlow {
         if (!UnitSpawner.releaseDue(room).isEmpty()) {
             removed.addAll(MotionStep.resolveOverlaps(room.getUnits()));
         }
-        if (room.getDamage1() >= CardCatalog.LOSING_DAMAGE) {
-            finish(room, "2");
-        } else if (room.getDamage2() >= CardCatalog.LOSING_DAMAGE) {
-            finish(room, "1");
+        if (room.getDamage1() >= CardCatalog.LOSING_DAMAGE || room.getDamage2() >= CardCatalog.LOSING_DAMAGE) {
+            if (!room.isRoundClosed()) {
+                closeRoundOnDamage(room, now);
+            }
+        }
+        if (room.isRoundClosed() && !hasActiveUnits(room)) {
+            finishByDamage(room);
         }
         room.setRemoved(removed);
+    }
+
+    private static void closeRoundOnDamage(RoomState room, long now) {
+        boolean dead1 = room.getDamage1() >= CardCatalog.LOSING_DAMAGE;
+        boolean dead2 = room.getDamage2() >= CardCatalog.LOSING_DAMAGE;
+        if (dead1 && !dead2) {
+            room.setNextRoundStarter(2);
+        } else if (dead2 && !dead1) {
+            room.setNextRoundStarter(1);
+        } else {
+            room.setNextRoundStarter(room.getRoundStarter());
+        }
+        room.setRoundClosed(true);
+        room.setBaseSpeed(FieldRules.FAST_SPEED);
+        room.refreshPace(now);
+        room.setTurnDeadlineMs(0);
+    }
+
+    private static boolean finishByDamage(RoomState room) {
+        boolean dead1 = room.getDamage1() >= CardCatalog.LOSING_DAMAGE;
+        boolean dead2 = room.getDamage2() >= CardCatalog.LOSING_DAMAGE;
+        if (dead1 && dead2) {
+            finish(room, "draw");
+            return true;
+        }
+        if (dead1) {
+            finish(room, "2");
+            return true;
+        }
+        if (dead2) {
+            finish(room, "1");
+            return true;
+        }
+        return false;
     }
 
     private static void applyExit(RoomState room, Removal removal) {
@@ -410,7 +498,7 @@ public final class MatchFlow {
      * and the turn passes. Nothing is spawned and units are not moved.
      */
     public static void timeout(RoomState room) {
-        if (room.getPhase() != GamePhase.BATTLE) {
+        if (room.getPhase() != GamePhase.BATTLE || room.isRoundClosed()) {
             return;
         }
         int player = room.getTurn();
@@ -424,9 +512,11 @@ public final class MatchFlow {
             }
             return;
         }
-        List<Card> deck = room.getDeck();
-        if (!deck.isEmpty() && !room.isDrewThisTurn()) {
-            room.hand(player).add(deck.remove(0));
+        if (!room.isDrewThisTurn()) {
+            Card drawn = takeFromDeck(room);
+            if (drawn != null) {
+                room.hand(player).add(drawn);
+            }
         }
         room.setRemoved(List.of());
         room.setNotice(TIMEOUT);
@@ -478,8 +568,11 @@ public final class MatchFlow {
         if (room.getPhase() != GamePhase.BATTLE || room.isRoundClosed()) {
             return false;
         }
-        if (room.isMustCover() && !room.getDeck().isEmpty()) {
-            return false;
+        if (room.isMustCover()) {
+            replenishDeck(room);
+            if (!room.getDeck().isEmpty()) {
+                return false;
+            }
         }
         boolean empty1 = room.hand(1).isEmpty();
         boolean empty2 = room.hand(2).isEmpty();
@@ -501,16 +594,16 @@ public final class MatchFlow {
         room.refreshPace(System.currentTimeMillis());
         room.setTurnDeadlineMs(0);
         room.setNotice(TRUCE);
-        double taken = holder == 1 ? room.getDamage1() : room.getDamage2();
-        if (taken >= CardCatalog.LOSING_DAMAGE) {
-            finish(room, holder == 1 ? "2" : "1");
+        if (!hasActiveUnits(room)) {
+            finishByDamage(room);
         }
         return true;
     }
 
     /**
-     * When the deck is empty and neither hand has a legal card, units rush the walls.
-     * Once the field is clear, a new round is dealt and the damage carries over.
+     * Closes the round on truce (when one hand is empty), keeps the deck replenished from
+     * the discard pile while the round is open, and resolves match end or deals the next
+     * round once a closed round's field and pending gate spawn waves are empty.
      */
     public static void settle(RoomState room) {
         if (room.getPhase() != GamePhase.BATTLE) {
@@ -520,54 +613,36 @@ public final class MatchFlow {
         if (room.getPhase() != GamePhase.BATTLE) {
             return;
         }
-        if (!room.getDeck().isEmpty() || canPlay(room, 1) || canPlay(room, 2)) {
+        if (!room.isRoundClosed()) {
+            replenishDeck(room);
             return;
         }
-        if (!room.getUnits().isEmpty()) {
-            if (!room.isRoundClosed()) {
-                room.setBaseSpeed(FieldRules.FAST_SPEED);
-                room.refreshPace(System.currentTimeMillis());
-                if (!TRUCE.equals(room.getNotice())) {
-                    room.setNotice(RUSH);
-                }
-            }
+        if (hasActiveUnits(room)) {
+            return;
+        }
+        if (finishByDamage(room)) {
             return;
         }
         if (folded) {
             return;
         }
-        if (!room.isRoundClosed()) {
-            noteRushRoundWinner(room);
-        }
         nextRound(room);
     }
 
-    /**
-     * No truce: the side that took less damage this round opens the next.
-     * Equal damage keeps the same opener.
-     */
-    private static void noteRushRoundWinner(RoomState room) {
-        double gained1 = room.getDamage1() - room.getDamage1AtRoundStart();
-        double gained2 = room.getDamage2() - room.getDamage2AtRoundStart();
-        if (gained1 < gained2 - 1e-9) {
-            room.setNextRoundStarter(1);
-        } else if (gained2 < gained1 - 1e-9) {
-            room.setNextRoundStarter(2);
-        } else {
-            room.setNextRoundStarter(room.getRoundStarter());
-        }
+    private static boolean hasActiveUnits(RoomState room) {
+        return !room.getUnits().isEmpty() || !room.getPendingSpawns().isEmpty();
     }
 
     /**
-     * Neither player can play from hand, the deck is empty, and nobody is left on the field.
-     * The side that took more damage loses. Equal damage is a draw.
+     * Neither player can play from hand, the deck cannot be replenished, and nobody is left
+     * on the field or waiting in gate waves. The side that took more damage loses; equal is a draw.
      * Returns null while units are still walking or somebody can still draw or play.
      */
     public static String stalledWinner(RoomState room) {
-        if (!room.getUnits().isEmpty() || canPlay(room, 1) || canPlay(room, 2)) {
+        if (hasActiveUnits(room) || canPlay(room, 1) || canPlay(room, 2)) {
             return null;
         }
-        if (!room.getDeck().isEmpty()) {
+        if (!room.getDeck().isEmpty() || room.getDiscard().size() > 1) {
             return null;
         }
         return winnerByDamage(room);

@@ -68,6 +68,10 @@ public class RoomService {
         }
         MatchFlow.march(room);
         if (room.getPhase() == GamePhase.BATTLE) {
+            if (room.isRoundClosed()) {
+                cancelCandle(roomId);
+                cancelBot(roomId);
+            }
             int round = room.getRound();
             MatchFlow.settle(room);
             if (room.getPhase() == GamePhase.BATTLE && room.getRound() != round) {
@@ -93,7 +97,7 @@ public class RoomService {
      */
     private void openCandle(RoomState room) {
         cancelCandle(room.getRoomId());
-        boolean canAct = MatchFlow.canPlay(room, room.getTurn()) || canDraw(room);
+        boolean canAct = MatchFlow.canPlay(room, room.getTurn()) || MatchFlow.canDraw(room);
         if (room.getPhase() != GamePhase.BATTLE || !canAct) {
             room.setTurnDeadlineMs(0);
             return;
@@ -144,7 +148,7 @@ public class RoomService {
     private void scheduleBot(RoomState room) {
         cancelCandle(room.getRoomId());
         cancelBot(room.getRoomId());
-        if (!MatchFlow.canPlay(room, room.getTurn()) && room.getDeck().isEmpty()) {
+        if (!MatchFlow.canPlay(room, room.getTurn()) && !MatchFlow.canDraw(room)) {
             room.setTurnDeadlineMs(0);
             return;
         }
@@ -172,7 +176,7 @@ public class RoomService {
         if (card == null && room.isMustCover()) {
             MatchFlow.drawUntilPlayable(room, player);
             card = MatchFlow.randomLegal(room, player);
-        } else if (card == null && !room.isDrewThisTurn() && !room.getDeck().isEmpty()) {
+        } else if (card == null && MatchFlow.canDraw(room)) {
             MatchFlow.draw(room, player);
             card = MatchFlow.randomLegal(room, player);
         }
@@ -257,7 +261,9 @@ public class RoomService {
         room.setTurnDeadlineMs(deadline);
         if (!MatchFlow.canPlay(room, player)) {
             resolveStuck(room);
-            handOff(room);
+            if (room.getTurn() != player || room.isRoundClosed() || room.getPhase() != GamePhase.BATTLE) {
+                handOff(room);
+            }
         }
         pushState(room);
         stopIfOver(room);
@@ -292,7 +298,7 @@ public class RoomService {
         while (room.getPhase() == GamePhase.BATTLE
                 && !MatchFlow.canPlay(room, room.getTurn())
                 && guard < 2) {
-            if (canDraw(room)) {
+            if (MatchFlow.canDraw(room)) {
                 break;
             }
             MatchFlow.pass(room);
@@ -300,11 +306,6 @@ public class RoomService {
             guard++;
         }
         MatchFlow.settle(room);
-    }
-
-    /** One draw per turn, except while covering a six, when the deck is open until a card fits. */
-    private static boolean canDraw(RoomState room) {
-        return !room.getDeck().isEmpty() && (room.isMustCover() || !room.isDrewThisTurn());
     }
 
     private void sendError(RoomState room, int player, String code) {
