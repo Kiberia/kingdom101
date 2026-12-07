@@ -19,10 +19,20 @@ public final class MotionStepTest {
         sameSidePassesThrough();
         yellowSurvivesFirstHit();
         yellowVsYellowBothDie();
+        yellowAceTakesTwoHitsFromYellowAndSurvives();
+        yellowAceVsYellowAceBothDie();
+        juggernautSurvivesOneNormalHit();
+        yellowAceBeatsRedAceWithOneHitLeft();
         redMovesFaster();
         blueWavesOffCenterline();
         returningGreenCollidesWithRed();
         returningGreenCollidesWithOncomingGreen();
+        blinkJumpsForwardWhenEnemyEntersRadius();
+        blinkTriggersOnlyOnce();
+        blueBlinkJumpsAndFlipsSinePhase180();
+        mutualBlinkBothPassSymmetrically();
+        blinkNearWallClampsAndExits();
+        greenBlinkWorksOnReturnTrip();
         fieldFileMatchesRules();
         openingsFinish();
         System.out.println("ok");
@@ -193,12 +203,160 @@ public final class MotionStepTest {
         }
     }
 
+    private static void yellowAceTakesTwoHitsFromYellowAndSurvives() {
+        List<Circle> circles = new ArrayList<>();
+        circles.add(Circle.between("ace", 1, 0, 0, 12, 0, "yellow", ColorEffects.YELLOW_ACE_HITS, ColorEffects.ACE_POWER));
+        circles.add(Circle.between("plain", 2, 0.25, 0, 0, 0, "yellow"));
+        List<Removal> removed = MotionStep.advance(circles, 4);
+        check(circles.size() == 1 && "ace".equals(circles.get(0).getId()), "yellow ace survives normal yellow");
+        check(circles.get(0).getHits() == 1, "normal yellow deals 2 hits leaving 1");
+        check(removed.size() == 1 && "plain".equals(removed.get(0).id()), "normal yellow dies");
+    }
+
+    private static void yellowAceVsYellowAceBothDie() {
+        List<Circle> circles = new ArrayList<>();
+        circles.add(Circle.between("a1", 1, 0, 0, 12, 0, "yellow", ColorEffects.YELLOW_ACE_HITS, ColorEffects.ACE_POWER));
+        circles.add(Circle.between("a2", 2, 0.25, 0, 0, 0, "yellow", ColorEffects.YELLOW_ACE_HITS, ColorEffects.ACE_POWER));
+        List<Removal> removed = MotionStep.advance(circles, 4);
+        check(circles.isEmpty(), "two yellow aces kill each other");
+        check(removed.size() == 2, "both removed");
+    }
+
+    private static void juggernautSurvivesOneNormalHit() {
+        List<Circle> circles = new ArrayList<>();
+        circles.add(Circle.between("ace", 1, 0, 0, 12, 0, "red", ColorEffects.ACE_HITS, ColorEffects.ACE_POWER));
+        circles.add(Circle.between("plain", 2, 0.25, 0, 0, 0, "red"));
+        List<Removal> removed = MotionStep.advance(circles, 4);
+        check(circles.size() == 1 && "ace".equals(circles.get(0).getId()), "red ace survives one hit");
+        check(circles.get(0).getHits() == 1, "one hit remaining");
+        check(removed.size() == 1 && "plain".equals(removed.get(0).id()), "normal red dies");
+    }
+
+    private static void yellowAceBeatsRedAceWithOneHitLeft() {
+        List<Circle> circles = new ArrayList<>();
+        circles.add(Circle.between("y", 1, 0, 0, 12, 0, "yellow", ColorEffects.YELLOW_ACE_HITS, ColorEffects.ACE_POWER));
+        circles.add(Circle.between("r", 2, 0.25, 0, 0, 0, "red", ColorEffects.ACE_HITS, ColorEffects.ACE_POWER));
+        List<Removal> removed = MotionStep.advance(circles, 4);
+        check(circles.size() == 1 && "y".equals(circles.get(0).getId()), "yellow ace outlasts red ace");
+        check(circles.get(0).getHits() == 1, "3 vs 2 leaves 1 hit");
+        check(removed.size() == 1 && "r".equals(removed.get(0).id()), "red ace dies");
+    }
+
+    private static void blinkJumpsForwardWhenEnemyEntersRadius() {
+        List<Circle> circles = new ArrayList<>();
+        Circle jumper = Circle.between("j", 1, 4.0, 0, 12, 0, "red", 1, 1.0, true);
+        Circle enemy = Circle.between("e", 2, 4.45, 0, 0, 0, "red");
+        circles.add(jumper);
+        circles.add(enemy);
+        List<Removal> removed = MotionStep.advance(circles, 4);
+        check(circles.size() == 2, "jumper dodged collision");
+        check(!jumper.isBlinkReady(), "blink consumed");
+        check(jumper.getX() > enemy.getX() + 0.2, "jumper leaped 0.5 past enemy");
+        check(removed.size() == 1 && Removal.BLINK.equals(removed.get(0).reason())
+                && "j".equals(removed.get(0).id()), "single blink removal event");
+    }
+
+    private static void blinkTriggersOnlyOnce() {
+        List<Circle> circles = new ArrayList<>();
+        Circle jumper = Circle.between("j", 1, 4.0, 0, 12, 0, "red", 1, 1.0, true);
+        Circle first = Circle.between("e1", 2, 4.25, 0, 0, 0, "red");
+        Circle second = Circle.between("e2", 2, 5.2, 0, 0, 0, "red");
+        circles.add(jumper);
+        circles.add(first);
+        circles.add(second);
+        List<Removal> removed = MotionStep.advance(circles, 12);
+        check(removed.stream().filter(r -> Removal.BLINK.equals(r.reason())).count() == 1,
+                "blink fired only once");
+        check(removed.stream().anyMatch(r -> "j".equals(r.id()) && Removal.COLLISION.equals(r.reason())),
+                "second enemy kills jumper normally");
+        check(removed.stream().anyMatch(r -> "e2".equals(r.id()) && Removal.COLLISION.equals(r.reason())),
+                "second enemy dies in clash");
+        check(circles.size() == 1 && "e1".equals(circles.get(0).getId()), "first enemy survived untouched");
+    }
+
+    private static void blueBlinkJumpsAndFlipsSinePhase180() {
+        List<Circle> circles = new ArrayList<>();
+        Circle blue = Circle.between("b", 1, 0, 0, 12, 0, "blue", 1, 1.0, true);
+        // Move to u = 0.25 (traveled = 3.0), where sin(2*pi*0.25) = +1 -> y = +0.25
+        MotionStep.advance(List.of(blue), 60);
+        near(blue.getX(), 3.0, 1e-6);
+        near(blue.getY(), ColorEffects.BLUE_AMPLITUDE, 1e-6);
+        check(blue.isBlinkReady(), "still blink-ready before enemy appears");
+
+        // Place an enemy right inside 0.25 radius at (3.2, 0.25)
+        Circle enemy = Circle.between("e", 2, 3.2, ColorEffects.BLUE_AMPLITUDE, 0, ColorEffects.BLUE_AMPLITUDE, "red");
+        circles.add(blue);
+        circles.add(enemy);
+        List<Removal> removed = MotionStep.advance(circles, 0.01);
+        check(!blue.isBlinkReady(), "blue blink fired");
+        near(blue.getBluePhase(), Math.PI, 1e-9);
+        // Traveled jumped by ~0.5 (from 3.0 to ~3.5), sine inverted to negative y!
+        check(blue.getX() >= 3.49 && blue.getX() <= 3.55, "blue jumped ~0.5 along path: " + blue.getX());
+        double expectedY = ColorEffects.BLUE_AMPLITUDE * Math.sin(2 * Math.PI * (blue.getX() / 12.0) + Math.PI);
+        near(blue.getY(), expectedY, 1e-3);
+        check(blue.getY() < -0.2, "blue sine inverted to opposite side: " + blue.getY());
+        check(removed.stream().anyMatch(r -> "b".equals(r.id()) && Removal.BLINK.equals(r.reason())),
+                "blink event for blue");
+
+        // Continue blue alone to destination and verify it reaches (12, 0) cleanly
+        List<Circle> solo = new ArrayList<>(List.of(blue));
+        List<Removal> finish = MotionStep.advance(solo, 200);
+        check(solo.isEmpty(), "blue exited cleanly");
+        check(finish.size() == 1 && Removal.EXIT.equals(finish.get(0).reason()), "blue exit");
+        near(finish.get(0).x(), 12.0, 1e-6);
+        near(finish.get(0).y(), 0.0, 1e-6);
+    }
+
+    private static void mutualBlinkBothPassSymmetrically() {
+        List<Circle> circles = new ArrayList<>();
+        Circle a = Circle.between("a", 1, 5.0, 0, 12, 0, "red", 1, 1.0, true);
+        Circle b = Circle.between("b", 2, 5.4, 0, 0, 0, "red", 1, 1.0, true);
+        circles.add(a);
+        circles.add(b);
+        List<Removal> removed = MotionStep.advance(circles, 4);
+        check(circles.size() == 2, "both jacks survive mutual blink");
+        check(!a.isBlinkReady() && !b.isBlinkReady(), "both blinks spent");
+        check(a.getX() > 5.4 && b.getX() < 5.0, "both passed cleanly");
+        check(removed.stream().filter(r -> Removal.BLINK.equals(r.reason())).count() == 2,
+                "both emitted blink");
+    }
+
+    private static void blinkNearWallClampsAndExits() {
+        List<Circle> circles = new ArrayList<>();
+        Circle jumper = Circle.between("j", 1, 11.65, 0, 12, 0, "red", 1, 1.0, true);
+        Circle enemy = Circle.between("e", 2, 11.80, 0, 0, 0, "red");
+        circles.add(jumper);
+        circles.add(enemy);
+        List<Removal> removed = MotionStep.advance(circles, 1);
+        check(removed.stream().anyMatch(r -> "j".equals(r.id()) && Removal.BLINK.equals(r.reason())),
+                "blink triggered near wall");
+        check(removed.stream().anyMatch(r -> "j".equals(r.id()) && Removal.EXIT.equals(r.reason())),
+                "clamped to destination and exited");
+        check(circles.size() == 1 && "e".equals(circles.get(0).getId()), "enemy untouched");
+    }
+
+    private static void greenBlinkWorksOnReturnTrip() {
+        Circle outbound = Circle.between("g", 1, 0, 0, 12, 0, "green", 1, 1.0, true);
+        List<Circle> solo = new ArrayList<>(List.of(outbound));
+        MotionStep.advance(solo, 240);
+        check(outbound.isReturning() && outbound.isBlinkReady(), "reached enemy wall with blink unused");
+        Circle interceptor = Circle.between("e", 2, 11.8, 0, 0, 0, "red");
+        List<Circle> circles = new ArrayList<>(List.of(outbound, interceptor));
+        List<Removal> removed = MotionStep.advance(circles, 1);
+        check(!outbound.isBlinkReady(), "green blinked on return trip");
+        check(outbound.getX() < 11.6, "green leaped 0.5 toward home: " + outbound.getX());
+        check(removed.stream().anyMatch(r -> "g".equals(r.id()) && Removal.BLINK.equals(r.reason())),
+                "green return blink event");
+    }
+
     private static void fieldFileMatchesRules() throws Exception {
         String json = Files.readString(Path.of("shared", "field.json"));
         contains(json, "\"minX\": 0");
         contains(json, "\"maxX\": 12");
         contains(json, "\"minY\": -3");
         contains(json, "\"maxY\": 3");
+        contains(json, "\"destMinY\": -2.5");
+        contains(json, "\"destMaxY\": 2.5");
         contains(json, "\"radius\": 0.05");
         contains(json, "\"step\": 0.05");
         contains(json, "\"speed\": 0.6");
@@ -206,33 +364,40 @@ public final class MotionStepTest {
         contains(json, "\"fastSpeed\": 1.8");
         contains(json, "\"cell\": 0.5");
         contains(json, "\"unitsPerPlayer\": 4");
-        contains(json, "\"stepMs\": 500");
+        contains(json, "\"stepMs\": 250");
         contains(json, "\"gateY\": [-2, 0, 2]");
-        contains(json, "\"waveGapMs\": 500");
-        contains(json, "\"spawnMode\": \"gates\"");
+        contains(json, "\"waveGapMs\": 250");
         contains(json, "\"redSpeed\": 1.5");
         contains(json, "\"greenHeal\": 1");
         contains(json, "\"yellowExitDamage\": 0.5");
         contains(json, "\"yellowHits\": 2");
+        contains(json, "\"yellowVsYellowHits\": 2");
+        contains(json, "\"aceHits\": 2");
+        contains(json, "\"yellowAceHits\": 3");
+        contains(json, "\"acePower\": 3");
+        contains(json, "\"sixBonusDamage\": 0.5");
         contains(json, "\"blueAmplitude\": 0.25");
         check(FieldRules.MIN_X == 0 && FieldRules.MAX_X == 12, "x");
         check(ColorEffects.RED_SPEED == 1.5, "red");
         check(ColorEffects.GREEN_HEAL == 1.0, "green");
         check(ColorEffects.YELLOW_EXIT_DAMAGE == 0.5 && ColorEffects.YELLOW_HITS == 2, "yellow");
+        check(ColorEffects.YELLOW_VS_YELLOW_HITS == 2, "yellow vs yellow");
+        check(ColorEffects.ACE_HITS == 2 && ColorEffects.YELLOW_ACE_HITS == 3 && ColorEffects.ACE_POWER == 3.0, "ace");
+        check(ColorEffects.SIX_DAMAGE_BONUS == 0.5, "six bonus");
         check(ColorEffects.BLUE_AMPLITUDE == 0.25, "blue");
         check(FieldRules.MIN_Y == -3 && FieldRules.MAX_Y == 3, "y");
+        check(FieldRules.DEST_MIN_Y == -2.5 && FieldRules.DEST_MAX_Y == 2.5, "dest y");
         check(FieldRules.RADIUS == 0.05, "radius");
         check(FieldRules.STEP == 0.05, "step");
         check(FieldRules.SPEED == 0.6, "speed");
         check(FieldRules.SLOW_SPEED == 0.4, "slow");
         check(FieldRules.FAST_SPEED == 1.8, "fast");
-        check(FieldRules.STEP_MS == 500, "step ms");
-        check(Math.abs(FieldRules.STEP / (FieldRules.STEP_MS / 1000.0) - 0.1) < 1e-9, "one step per tick");
+        check(FieldRules.STEP_MS == 250, "step ms");
+        check(Math.abs(FieldRules.STEP / (FieldRules.STEP_MS / 1000.0) - 0.2) < 1e-9, "one step per tick");
         check(FieldRules.CELL == 0.5, "cell");
         check(FieldRules.UNITS_PER_PLAYER == 4, "count");
         check(FieldRules.GATE_COUNT == 3, "gates");
-        check(FieldRules.WAVE_GAP_MS == 500 && FieldRules.WAVE_GAP_STEPS == 1, "wave");
-        check(FieldRules.SPAWN_GATES.equals(FieldRules.SPAWN_MODE), "default spawn");
+        check(FieldRules.WAVE_GAP_MS == 250 && FieldRules.WAVE_GAP_STEPS == 1, "wave");
     }
 
     private static void openingsFinish() {

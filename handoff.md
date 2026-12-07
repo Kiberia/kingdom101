@@ -22,8 +22,7 @@ java -cp "Server\target\classes;Server\target\test-classes" com.gridtactics.serv
 ```
 
 Full-match sim: `MatchSimulator` — both sides play like the bot (`randomLegal` + one draw), field ticks on a virtual clock. Not wired into live `RoomService`.
-Bot pick order: seven / red king → ace → six (only if coverable, or a six is the only legal play) → other → queen last. Among legal sixes, play the rarer color first (majority color last, when that six is legal). Queen orders: red if holding red king, else a seven's color, else an ace's color, else most-held color.
-```
+Bot pick order: while covering `sixChain > 0`, chains another coverable six else cashes in on high-unit non-peaceful waves (`9`/`8`) → `10` (`peasant`) → `king` → `7`/`ace` → `jack` → `queen`. Otherwise: `7`/`red king` → active `rally` king (≥3 same-color allies on field) → `ace` → coverable `6` (rarer color first) → heavy non-peaceful (`9`/`8`) → `king` → `jack` (`blink`) → `peaceful` (`10`) → `queen` last (except at `<5` self damage with 2 cards left and opponent holding ≥2 cards, plays `queen` second-to-last so finishing on the other card deals rebellion damage). Queen orders: red if holding `infiltrator`, else `agitator` color, else `saboteur` color, else `green` (`medic`) when damage ≥70, else `rally` king color with ≥2 allies on field, else most-held color (non-peaceful tiebreak).
 
 - PowerShell: нет `&&`. Classpath с `;` заключать в кавычки.
 - Состояние матча в памяти. Учётных записей, Postgres и Flyway нет.
@@ -33,39 +32,51 @@ Bot pick order: seven / red king → ace → six (only if coverable, or a six is
 
 ## Что это за игра
 
-Два игрока, 36 карт, 4 цвета: `yellow`, `green`, `blue`, `red`. Ранги 6–10, jack, queen, king, ace. Число юнитов карты — поле `units` в `shared/cards.json`: 6–10 по номиналу, валет 2, дама 3, король 4, туз 11.
+Два игрока, 36 карт, 4 цвета: `yellow`, `green`, `blue`, `red`. Ранги 6–10, jack, queen, king, ace. Число юнитов карты — поле `units` в `shared/cards.json`: 8–10 по номиналу, король 4 (3 свиты + 1 командир), валет 2, шестёрка / семёрка / дама / туз — по 1.
 
 Ходы **по очереди**. Первый раунд открывает игрок 1; дальше — победитель прошлого раунда (кто опустошил руку на truce). Человек — игрок 1, бот — игрок 2.
 
-Особые карты: семёрка — соперник берёт 2 из общей колоды (`notice = seven`). Красный король — 5 (`notice = red_king`). Туз — соперник пропускает ход (`notice = ace`). Шестёрка — надо покрыть (`mustCover`). Дама заказывает цвет (`orderColor`). Подробности в `MatchFlow` и `shared/protocol.md`.
+Способности карт и цветов заданы **тегами** (`CardTag`, `shared/cards.json`):
+- `vanguard` (Застрельщик — `6`): выпускает 1 юнита (1 хит, сила 1), `mustCover`, каждая 6 в цепочке (`sixChain`) добавляет `+0.5` к силе каждого юнита покрывающей карты (включая хил `medic`).
+- `agitator` (Агитатор — `7`): соперник берёт 2 карты (`notice = seven`).
+- `saboteur` (Диверсант — `7`, `ace`): соперник пропускает ход (`notice = seven` для `7`, `ace` для туза).
+- `peaceful` (Мирный — `10` / `peasant`): не наносит урон бунта (0), если осталась в руке при перемирии (`truce`), и наносит лишь половину базовой силы (`0.5`, у жёлтых `0.25`, до бонусов `sixChain`/`rally`).
+- `blink` (Скачок — `jack`): срабатывает один раз за жизнь юнита — при появлении врага в радиусе `0.25` юнит совершает прыжок на `0.5` вперёд по своему пути (у синих также сдвигает угол синусоиды на 180°).
+- `infiltrator` (Инфильтратор — красный король): соперник берёт 5 карт (`notice = red_king`).
+- `rally` (Знаменосец — `king`): все союзные юниты **того же цвета**, уже находящиеся на поле, получают `+0.5` к силе (включая хил `medic`).
+- `retinue` (Свита — `king`, `units: 4`): сначала из всех 3 ворот выходят 3 бойца свиты (обычные статы и бонусы цвета), через 1 волну (0.25 с) по центру (`y = 0`) выходит сам командир (те же статы и бонусы цвета, но **`+1` к силе**: урон/хил `2.0`, у жёлтого `1.5`, плюс бонус `sixChain`). Вся четвёрка сходится в одну целевую точку (`±0.25`) в пределах `[-2.5, 2.5]`.
+- `trendsetter` (Трендосетер — дама): кладётся на любую карту, заказывает цвет (`orderColor`).
+- `saint` (Святой — дама): если раунд заканчивается на даму (последняя карта в руке) — без заказа цвета, без спавна своего юнита и **без урона бунта сопернику**, просто лечит владельца на **`20 + 5 × sixChain`**.
+- `juggernaut` (Джаггернаут — туз): 1 усиленный юнит (2 хита, или 3 с `shielded`; сила 3).
+- Теги цветов: `swift` (Стремительный — красный, ×1.5 скорость), `medic` (Медик — зелёный, разворот и хил дома), `shielded` (Щитоносец — жёлтый, 2 хита / 0.5 урон / `shielded×shielded` по 2 хита), `evasive` (Изворотливый — синий, синус 0.25). Подробности в `CardTag`, `CardCatalog`, `MatchFlow` и `shared/protocol.md`.
 
 Раздача: одна общая колода. Каждому по 4 карты (`CardCatalog.HAND_SIZE`), в колоде 28. Играть только из руки. Когда колода заканчивается в открытом раунде, сброс под верхней картой (все карты, кроме рук игроков и верхней карты сброса) перемешивается и снова становится общей колодой.
 
 ## Перемирие / закрытие раунда (актуально)
 
-Как только **одна** рука пуста, а другая нет — `MatchFlow.truce`: даже если общая колода ещё не пуста. Оставшаяся рука списывается; урон = половина суммы `units` (целое деление) **держателю** этих карт. Колода сбрасывается без урона. `roundClosed`, скорость `FAST_SPEED` (1.8). Ходить/брать нельзя. Если кто-то набрал ≥101 в открытом раунде, раунд тоже сразу закрывается (`roundClosed`, скорость `1.8`). Проверка порога ≥101 выполняется только после полной очистки поля и ожидающих волн ворот: оба ≥101 → ничья, один ≥101 → победа другого, оба <101 → `nextRound`, урон копится.
+Как только **одна** рука пуста, а другая нет — `MatchFlow.truce`: даже если общая колода ещё не пуста. Оставшаяся рука списывается; урон = половина суммы `units` не-`peaceful` карт (целое деление) **держателю** этих карт (`peaceful` дают 0; закрытие на `saint`-даму отменяет урон бунта и лечит закрывшего на `20 + 5 × sixChain`). Колода сбрасывается без урона. `roundClosed`, скорость `FAST_SPEED` (1.8). Ходить/брать нельзя. Если кто-то набрал ≥101 в открытом раунде, раунд тоже сразу закрывается (`roundClosed`, скорость `1.8`). Проверка порога ≥101 выполняется только после полной очистки поля и ожидающих волн ворот: оба ≥101 → ничья, один ≥101 → победа другого, оба <101 → `nextRound`, урон копится.
 
 Шестёрка последней картой не закрывает раунд, пока её не покрыли (или в колоде и сбросе больше нет карт для добора).
 
 ## Темп юнитов
 
-Поле: x 0…12, y −3…3, радиус 0.05, `STEP = 0.05`, `STEP_MS = 500`. Скорости: `SLOW_SPEED = 0.4`, `SPEED = 0.6`, `FAST_SPEED = 1.8`. Спавн: default `gates` (ворота −2/0/2, волны `waveGapMs`); режим `wall` — все юниты карты сразу в любой точке своей стены. `spawnMode` в `field.json` и опционально в `/app/join`.
+Поле: x 0…12, y −3…3 (цели на вражеской стене в `[-2.5, 2.5]`), радиус 0.05, `STEP = 0.05`, `STEP_MS = 250`. Скорости: `SLOW_SPEED = 0.4`, `SPEED = 0.6`, `FAST_SPEED = 1.8`. Спавн: из 3 ворот (−2/0/2) волнами с задержкой `waveGapMs = 250`.
 
 ```java
-double stepPerSecond = FieldRules.STEP / (FieldRules.STEP_MS / 1000.0); // 0.1
+double stepPerSecond = FieldRules.STEP / (FieldRules.STEP_MS / 1000.0); // 0.2
 double steps = room.getSpeed() / stepPerSecond;
 MotionStep.advance(room.getUnits(), steps);
 ```
 
 ## Столкновения
 
-`MotionStep.advance` — sweep по парам противоположных игроков. Жёлтые живут 2 хита vs не-жёлтый; жёлтый×жёлтый оба падают сразу; остальные — с одного хита. До стены — `exit`: урон стене 1 (жёлтые 0.5; зелёные 0). Зелёные на вражеской стене — `turn` (без хила), бегут домой; дома `exit` + heal владельцу 1. Красные ×1.5; синие — синус 0.25. Урон матча — `double`.
+`MotionStep.advance` — sweep по парам противоположных игроков (плюс одноразовый `blink` у `jack` при входе врага в радиус `0.25`: прыжок на `0.5` по пути и сдвиг фазы синусоиды на 180° у синих). Столкновения идут до гибели хотя бы одного юнита: обычный удар снимает 1 хит, `жёлтый×жёлтый` — по 2 хита (обычные жёлтые с 2 хитами падают оба, жёлтый Туз с 3 хитами выживает с 1 хитом). До стены — `exit`: урон стене равен `power` юнита (базово 1, жёлтые 0.5, `peaceful` ×0.5, тузы 3, командир свиты +1, `+0.5` за каждую 6 в цепочке и `+0.5` от `rally`). Зелёные на вражеской стене — `turn` (без хила), бегут домой; дома `exit` + heal владельцу на `power`. Красные ×1.5; синие — синус 0.25. Урон матча — `double`.
 
 Клиент: смерть только с сервера. `removed` доводит юнита до точки снятия; живые интерполируют к снимку и не обгоняют сервер.
 
 ## Ходы и свечка
 
-Свечка человека — 20 с. Бот думает 3–7 с. За ход одна карта из колоды (`already_drew`), кроме покрытия шестёрки. Взятие не двигает дедлайн и не спавнит юнитов.
+Свечка человека — 20 с. Бот думает 3–7 с. Пока из ворот не вышли все волны предыдущей сыгранной карты (`spawning = true`), ход не передаётся (`turn` остаётся на сыгравшем игроке), разыгрывать или брать карты нельзя (`spawning` / `not_your_turn`, `canPlay = false`), а передача хода и свечка/бот запускаются после выхода последней волны. За ход одна карта из колоды (`already_drew`), кроме покрытия шестёрки. Взятие не двигает дедлайн и не спавнит юнитов.
 
 ## Что уже починено (не открывать заново без регресса)
 
@@ -82,9 +93,9 @@ MotionStep.advance(room.getUnits(), steps);
 ## Карта файлов
 
 - `Server/.../game/MatchFlow.java` — раздача, ход, взятие, таймаут, пас, `truce`, `settle`, `march`.
-- `Server/.../game/UnitSpawner.java` — выпуск юнитов с карты (`gates` волны / `wall` разом).
-- `Server/.../model/PendingSpawn.java` — очередь волн для режима `gates`.
-- `Server/.../service/RoomService.java` — тик 500 мс, свечка, бот, `resolveStuck`.
+- `Server/.../game/UnitSpawner.java` — выпуск юнитов с карты из 3 ворот волнами.
+- `Server/.../model/PendingSpawn.java` — очередь волн ворот.
+- `Server/.../service/RoomService.java` — тик 250 мс, покомнатная синхронизация, пропуск пустых тиков, свечка, бот, `resolveStuck`.
 - `Server/.../sim/MotionStep.java` — sweep.
 - `Server/.../sim/CircleSpawner.java` — только для `MotionStepTest` openings, не live-матч.
 - `Client/scripts/field_view.gd` — изометрия и интерполяция.

@@ -1,5 +1,6 @@
 package com.gridtactics.server.sim;
 
+import com.gridtactics.server.game.CardTag;
 import com.gridtactics.server.model.Circle;
 import com.gridtactics.server.model.Removal;
 import java.util.ArrayList;
@@ -10,6 +11,8 @@ import java.util.Set;
 /**
  * Moves every circle along its path and resolves contacts inside that motion.
  * Two circles from opposite players collide when their centers are one diameter apart.
+ * Units with an unused {@link CardTag#BLINK} leap forward along their path when an enemy enters
+ * {@link CardTag#BLINK_TRIGGER_RADIUS}.
  * Yellow absorbs one hit from a non-yellow; yellow vs yellow both die. Same-player pairs pass.
  * The list must be mutable. Circles that reach their destination are removed too.
  */
@@ -38,7 +41,8 @@ public final class MotionStep {
         for (int guard = 0; guard < guardLimit && remaining > EPS && !circles.isEmpty(); guard++) {
             double hit = earliestCollision(circles, av, bv);
             double leave = earliestArrival(circles);
-            double event = Math.min(hit, leave);
+            double blink = earliestBlink(circles, av, bv);
+            double event = Math.min(Math.min(hit, leave), blink);
             if (event > remaining) {
                 translate(circles, remaining);
                 break;
@@ -57,17 +61,29 @@ public final class MotionStep {
             translate(circles, step);
             remaining -= step;
             int before = circles.size();
-            if (hit <= event + 1e-7) {
+            boolean blinked = false;
+            if (blink <= event + 1e-7) {
+                blinked = triggerBlinks(circles, removed);
+            }
+            if (hit <= event + 1e-7 || blinked) {
                 removeCollisions(circles, removed);
             }
+            if (blinked) {
+                for (Circle circle : circles) {
+                    if (circle.arrivalTime() <= 1e-7) {
+                        arriving.add(circle.getId());
+                    }
+                }
+            }
             resolveArrivals(circles, arriving, removed);
-            if (circles.size() == before && arriving.isEmpty()) {
+            if (!blinked && circles.size() == before && arriving.isEmpty()) {
                 if (step <= EPS) {
                     translate(circles, remaining);
+                    break;
                 }
-                break;
             }
         }
+        triggerBlinks(circles, removed);
         removeCollisions(circles, removed);
         removeArrivals(circles, removed);
         return removed;
@@ -89,7 +105,7 @@ public final class MotionStep {
             if (ColorEffects.isGreen(circle.getColor()) && !circle.isReturning()) {
                 circle.beginReturn();
                 removed.add(new Removal(circle.getId(), circle.getPlayer(), Removal.TURN,
-                        circle.getX(), circle.getY(), circle.getColor()));
+                        circle.getX(), circle.getY(), circle.getColor(), circle.getPower()));
             } else {
                 leaving.add(circle.getId());
             }
@@ -104,6 +120,27 @@ public final class MotionStep {
         for (Circle circle : circles) {
             circle.advanceMotion(dt);
         }
+    }
+
+    private static double earliestBlink(List<Circle> circles, double[] av, double[] bv) {
+        double best = Double.POSITIVE_INFINITY;
+        for (int i = 0; i < circles.size(); i++) {
+            Circle circle = circles.get(i);
+            for (int j = i + 1; j < circles.size(); j++) {
+                Circle other = circles.get(j);
+                if (circle.getPlayer() == other.getPlayer()) {
+                    continue;
+                }
+                if (!circle.isBlinkReady() && !other.isBlinkReady()) {
+                    continue;
+                }
+                circle.velocity(av);
+                other.velocity(bv);
+                best = Math.min(best, contactTime(circle, other, av[0], av[1], bv[0], bv[1],
+                        CardTag.BLINK_TRIGGER_RADIUS));
+            }
+        }
+        return best;
     }
 
     private static double earliestCollision(List<Circle> circles, double[] av, double[] bv) {
@@ -132,11 +169,15 @@ public final class MotionStep {
     }
 
     private static double collisionTime(Circle a, Circle b, double avx, double avy, double bvx, double bvy) {
+        return contactTime(a, b, avx, avy, bvx, bvy, a.getRadius() + b.getRadius());
+    }
+
+    private static double contactTime(Circle a, Circle b, double avx, double avy,
+            double bvx, double bvy, double radius) {
         double dx = b.getX() - a.getX();
         double dy = b.getY() - a.getY();
         double dvx = bvx - avx;
         double dvy = bvy - avy;
-        double radius = a.getRadius() + b.getRadius();
         double c = dx * dx + dy * dy - radius * radius;
         double bb = 2 * (dx * dvx + dy * dvy);
         double aa = dvx * dvx + dvy * dvy;
@@ -155,6 +196,49 @@ public final class MotionStep {
             return Double.POSITIVE_INFINITY;
         }
         return Math.max(0, t);
+    }
+
+    /**
+     * Triggers one-time blinks simultaneously for all blink-ready units with an enemy inside
+     * {@link CardTag#BLINK_TRIGGER_RADIUS}.
+     */
+    private static boolean triggerBlinks(List<Circle> circles, List<Removal> removed) {
+        List<Circle> toBlink = null;
+        double reach = CardTag.BLINK_TRIGGER_RADIUS + 1e-4;
+        double reachSq = reach * reach;
+        for (int i = 0; i < circles.size(); i++) {
+            Circle circle = circles.get(i);
+            if (!circle.isBlinkReady() || circle.getHits() <= 0) {
+                continue;
+            }
+            for (int j = 0; j < circles.size(); j++) {
+                Circle other = circles.get(j);
+                if (circle.getPlayer() == other.getPlayer() || other.getHits() <= 0) {
+                    continue;
+                }
+                double dx = circle.getX() - other.getX();
+                double dy = circle.getY() - other.getY();
+                if (dx * dx + dy * dy <= reachSq) {
+                    if (toBlink == null) {
+                        toBlink = new ArrayList<>();
+                    }
+                    toBlink.add(circle);
+                    break;
+                }
+            }
+        }
+        if (toBlink == null) {
+            return false;
+        }
+        for (Circle circle : toBlink) {
+            double fromX = circle.getX();
+            double fromY = circle.getY();
+            if (circle.blink(CardTag.BLINK_JUMP_DISTANCE)) {
+                removed.add(new Removal(circle.getId(), circle.getPlayer(), Removal.BLINK,
+                        fromX, fromY, circle.getColor(), circle.getPower()));
+            }
+        }
+        return true;
     }
 
     private static double earliestArrival(List<Circle> circles) {
@@ -177,21 +261,25 @@ public final class MotionStep {
         Set<String> doomed = new HashSet<>();
         for (int i = 0; i < circles.size(); i++) {
             Circle circle = circles.get(i);
+            if (circle.getHits() <= 0) {
+                continue;
+            }
             for (int j = i + 1; j < circles.size(); j++) {
                 Circle other = circles.get(j);
-                if (!overlaps(circle, other)) {
+                if (other.getHits() <= 0 || !overlaps(circle, other)) {
                     continue;
                 }
-                if (ColorEffects.isYellow(circle.getColor()) && ColorEffects.isYellow(other.getColor())) {
-                    doomed.add(circle.getId());
-                    doomed.add(other.getId());
-                    continue;
+                int hitDamage = ColorEffects.collisionHits(circle.getColor(), other.getColor());
+                while (circle.getHits() > 0 && other.getHits() > 0) {
+                    if (circle.takeHits(hitDamage)) {
+                        doomed.add(circle.getId());
+                    }
+                    if (other.takeHits(hitDamage)) {
+                        doomed.add(other.getId());
+                    }
                 }
-                if (circle.takeHit()) {
-                    doomed.add(circle.getId());
-                }
-                if (other.takeHit()) {
-                    doomed.add(other.getId());
+                if (circle.getHits() <= 0) {
+                    break;
                 }
             }
         }
@@ -203,7 +291,7 @@ public final class MotionStep {
                 return false;
             }
             removed.add(new Removal(circle.getId(), circle.getPlayer(), Removal.COLLISION,
-                    circle.getX(), circle.getY(), circle.getColor()));
+                    circle.getX(), circle.getY(), circle.getColor(), circle.getPower()));
             return true;
         });
     }
@@ -233,6 +321,7 @@ public final class MotionStep {
     /** Removes circles that already overlap. Used when a card releases people onto an occupied rail. */
     public static List<Removal> resolveOverlaps(List<Circle> circles) {
         List<Removal> removed = new ArrayList<>();
+        triggerBlinks(circles, removed);
         removeCollisions(circles, removed);
         return removed;
     }
@@ -246,7 +335,7 @@ public final class MotionStep {
                 return false;
             }
             removed.add(new Removal(circle.getId(), circle.getPlayer(), reason,
-                    circle.getX(), circle.getY(), circle.getColor()));
+                    circle.getX(), circle.getY(), circle.getColor(), circle.getPower()));
             return true;
         });
     }

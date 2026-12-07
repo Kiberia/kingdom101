@@ -3,6 +3,7 @@ package com.gridtactics.server.game;
 import com.gridtactics.server.model.Circle;
 import com.gridtactics.server.model.PendingSpawn;
 import com.gridtactics.server.model.RoomState;
+import com.gridtactics.server.sim.ColorEffects;
 import com.gridtactics.server.sim.FieldRules;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -11,9 +12,7 @@ import java.util.List;
 import java.util.Random;
 
 /**
- * People released by one card.
- * {@link FieldRules#SPAWN_GATES}: leave the three fixed gates in waves.
- * {@link FieldRules#SPAWN_WALL}: all appear at once anywhere on the home wall.
+ * People released by one card from the three fixed gates in waves.
  */
 public final class UnitSpawner {
 
@@ -21,48 +20,96 @@ public final class UnitSpawner {
     }
 
     /**
-     * Spawns units for a played card. Gate mode may enqueue later waves on {@code room}.
+     * Spawns units for a played card. At most one unit per gate leaves now; further units wait
+     * {@link FieldRules#WAVE_GAP_STEPS} between waves.
      *
      * @return units placed on the field immediately
      */
     public static List<Circle> spawn(RoomState room, int player, int count, String color, UnitIds ids) {
-        if (FieldRules.SPAWN_WALL.equals(room.getSpawnMode())) {
-            return spawnWall(player, count, color, room.getUnits(), room.getRandom(), ids);
-        }
-        return spawnGates(room, player, count, color, ids);
+        return spawn(room, player, count, color,
+                ColorEffects.startingHits(color), ColorEffects.defaultPower(color), ids);
     }
 
-    /** Wall mode: every unit of the card appears now on a free y of the home wall. */
-    public static List<Circle> spawnWall(int player, int count, String color, List<Circle> existing, Random random,
-            UnitIds ids) {
-        List<Circle> created = new ArrayList<>();
+    public static List<Circle> spawn(RoomState room, int player, int count, String color,
+            int hits, double power, UnitIds ids) {
+        return spawnGates(room, player, count, color, hits, power, false, ids);
+    }
+
+    public static List<Circle> spawn(RoomState room, int player, int count, String color,
+            int hits, double power, boolean blink, UnitIds ids) {
+        return spawnGates(room, player, count, color, hits, power, blink, ids);
+    }
+
+    /**
+     * Spawns a retinue formation: {@code count - 1} escort units leave the gates first, followed by
+     * a commander unit from the center gate on the next wave.
+     */
+    public static List<Circle> spawnRetinue(RoomState room, int player, int count, String color,
+            int escortHits, double escortPower, int commanderHits, double commanderPower, UnitIds ids) {
         if (count <= 0) {
-            return created;
+            return new ArrayList<>();
         }
+        return spawnRetinueGates(room, player, count, color, escortHits, escortPower,
+                commanderHits, commanderPower, ids);
+    }
+
+    private static List<Circle> spawnRetinueGates(RoomState room, int player, int count, String color,
+            int escortHits, double escortPower, int commanderHits, double commanderPower, UnitIds ids) {
+        List<Circle> created = new ArrayList<>();
         double startX = player == 1 ? FieldRules.MIN_X : FieldRules.MAX_X;
         double destX = player == 1 ? FieldRules.MAX_X : FieldRules.MIN_X;
-        List<Double> taken = railYs(existing, startX);
-        List<Double> from = new ArrayList<>();
-        List<Double> to = new ArrayList<>();
-        for (int i = 0; i < count; i++) {
-            double fromY = openY(random, taken);
-            taken.add(fromY);
-            from.add(fromY);
-            to.add(rangeY(random));
+        int escorts = Math.max(0, count - 1);
+        int gap = Math.max(1, FieldRules.WAVE_GAP_STEPS);
+        double spread = CardTag.RETINUE_TARGET_SPREAD;
+        double minFocal = FieldRules.DEST_MIN_Y + spread;
+        double maxFocal = FieldRules.DEST_MAX_Y - spread;
+        double focalY = minFocal + room.getRandom().nextDouble() * (maxFocal - minFocal);
+        for (int i = 0; i < escorts; i++) {
+            String id = ids.next(player);
+            int gateIndex = i % FieldRules.GATE_COUNT;
+            double fromY = FieldRules.GATE_Y[gateIndex];
+            double offset = (gateIndex - CardTag.RETINUE_COMMANDER_GATE_INDEX) * spread;
+            double destY = clampDestY(focalY + offset);
+            int wave = i / FieldRules.GATE_COUNT;
+            if (wave == 0) {
+                created.add(Circle.between(id, player, startX, fromY, destX, destY,
+                        color, escortHits, escortPower));
+            } else {
+                room.getPendingSpawns().add(new PendingSpawn(
+                        id, player, fromY, destY, color, escortHits, escortPower,
+                        room.getStep() + wave * gap));
+            }
         }
-        Collections.sort(from);
-        Collections.sort(to);
-        for (int i = 0; i < count; i++) {
-            created.add(Circle.between(ids.next(player), player, startX, from.get(i), destX, to.get(i), color));
+        double centerGateY = FieldRules.GATE_Y[CardTag.RETINUE_COMMANDER_GATE_INDEX];
+        String commanderId = ids.next(player);
+        if (escorts == 0) {
+            created.add(Circle.between(commanderId, player, startX, centerGateY, destX, focalY,
+                    color, commanderHits, commanderPower));
+        } else {
+            int commanderWave = (escorts + FieldRules.GATE_COUNT - 1) / FieldRules.GATE_COUNT;
+            room.getPendingSpawns().add(new PendingSpawn(
+                    commanderId, player, centerGateY, focalY, color, commanderHits, commanderPower,
+                    room.getStep() + commanderWave * gap));
         }
         return created;
     }
 
     /**
-     * Gates mode: at most one unit per gate leaves now; the rest wait
-     * {@link FieldRules#WAVE_GAP_STEPS} between waves.
+     * At most one unit per gate leaves now; the rest wait {@link FieldRules#WAVE_GAP_STEPS}
+     * between waves.
      */
     public static List<Circle> spawnGates(RoomState room, int player, int count, String color, UnitIds ids) {
+        return spawnGates(room, player, count, color,
+                ColorEffects.startingHits(color), ColorEffects.defaultPower(color), ids);
+    }
+
+    public static List<Circle> spawnGates(RoomState room, int player, int count, String color,
+            int hits, double power, UnitIds ids) {
+        return spawnGates(room, player, count, color, hits, power, false, ids);
+    }
+
+    public static List<Circle> spawnGates(RoomState room, int player, int count, String color,
+            int hits, double power, boolean blink, UnitIds ids) {
         List<Circle> created = new ArrayList<>();
         if (count <= 0) {
             return created;
@@ -81,10 +128,12 @@ public final class UnitSpawner {
             String id = ids.next(player);
             int wave = i / FieldRules.GATE_COUNT;
             if (wave == 0) {
-                created.add(Circle.between(id, player, startX, from.get(i), destX, to.get(i), color));
+                created.add(Circle.between(id, player, startX, from.get(i), destX, to.get(i),
+                        color, hits, power, blink));
             } else {
                 room.getPendingSpawns().add(new PendingSpawn(
-                        id, player, from.get(i), to.get(i), color, room.getStep() + wave * gap));
+                        id, player, from.get(i), to.get(i), color, hits, power,
+                        room.getStep() + wave * gap, blink));
             }
         }
         return created;
@@ -113,7 +162,10 @@ public final class UnitSpawner {
                     pending.fromY(),
                     destX,
                     pending.destY(),
-                    pending.color()));
+                    pending.color(),
+                    pending.hits(),
+                    pending.power(),
+                    pending.blink()));
         }
         room.getUnits().addAll(created);
         return created;
@@ -123,39 +175,11 @@ public final class UnitSpawner {
         String next(int player);
     }
 
-    private static List<Double> railYs(List<Circle> existing, double startX) {
-        List<Double> taken = new ArrayList<>();
-        double near = FieldRules.RADIUS * 2;
-        for (Circle circle : existing) {
-            if (Math.abs(circle.getX() - startX) <= near) {
-                taken.add(circle.getY());
-            }
-        }
-        return taken;
-    }
-
     private static double rangeY(Random random) {
-        return FieldRules.MIN_Y + random.nextDouble() * (FieldRules.MAX_Y - FieldRules.MIN_Y);
+        return FieldRules.DEST_MIN_Y + random.nextDouble() * (FieldRules.DEST_MAX_Y - FieldRules.DEST_MIN_Y);
     }
 
-    private static double openY(Random random, List<Double> taken) {
-        double gap = FieldRules.RADIUS * 2 + 1e-3;
-        for (int attempt = 0; attempt < 40; attempt++) {
-            double y = rangeY(random);
-            if (clear(y, taken, gap)) {
-                return y;
-            }
-        }
-        double span = FieldRules.MAX_Y - FieldRules.MIN_Y;
-        return FieldRules.MIN_Y + ((taken.size() + 0.5) % Math.max(1, span / gap)) * gap;
-    }
-
-    private static boolean clear(double y, List<Double> taken, double gap) {
-        for (double other : taken) {
-            if (Math.abs(other - y) < gap) {
-                return false;
-            }
-        }
-        return true;
+    private static double clampDestY(double y) {
+        return Math.max(FieldRules.DEST_MIN_Y, Math.min(FieldRules.DEST_MAX_Y, y));
     }
 }

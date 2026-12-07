@@ -42,6 +42,7 @@ public final class MatchFlow {
     public static final String ALREADY_DREW = "already_drew";
     public static final String MUST_PLAY = "must_play";
     public static final String CHOOSE_COLOR = "choose_color";
+    public static final String SPAWNING = "spawning";
     public static final String ROUND_CLOSED = "round_closed";
     public static final String MATCH_OVER = "match_over";
 
@@ -82,9 +83,12 @@ public final class MatchFlow {
             starter = 1;
         }
         room.setTurn(starter);
+        room.setPendingNextTurn(0);
         room.setRoundStarter(starter);
         room.setRoundClosed(false);
         room.setMustCover(false);
+        room.setSixChain(0);
+        room.setQueenFinishHeal(0);
         room.setOrderedColor(null);
         room.setBaseSpeed(FieldRules.SPEED);
         room.beginTurn(System.currentTimeMillis());
@@ -101,6 +105,11 @@ public final class MatchFlow {
 
     public static boolean canPlay(RoomState room, int player) {
         return room.getPhase() == GamePhase.BATTLE && firstLegal(room, player) != null;
+    }
+
+    /** True while gate spawn waves from the previously played card are still queued. */
+    public static boolean isSpawning(RoomState room) {
+        return !room.getPendingSpawns().isEmpty();
     }
 
     /**
@@ -162,9 +171,18 @@ public final class MatchFlow {
     }
 
     /**
-     * One legal card for the bot / auto-play. Prefers seven and the red king, then ace, then six
-     * (only if it can be covered, or a six is the only legal play), then other ranks; queen last.
-     * Among several sixes, the color held most in hand is saved for last. Null when none legal.
+     * One legal card for the bot / auto-play. Tag-aware priority:
+     * <ul>
+     *   <li>While covering a six ({@code sixChain > 0}): chain another coverable six, else cash in
+     *       on high-unit waves (non-peaceful 9/8 before peaceful 10), then retinue king, then
+     *       saboteur, then jack, queen last.</li>
+     *   <li>Otherwise: agitator/infiltrator (7 / red king) → active rally king (≥3 same-color
+     *       allies on field) → saboteur (ace) → coverable six (rarest color first) → heavy
+     *       non-peaceful (9/8) → king → blink (jack) → peaceful (10) → queen last.</li>
+     *   <li>With 2 cards left, &lt;5 self damage, and an opponent holding ≥2 cards, plays a
+     *       {@code saint} queen second-to-last (ordering the other card's color) so finishing on
+     *       the other card still deals truce rebellion damage instead of wasting {@code saint}.</li>
+     * </ul>
      */
     public static Card randomLegal(RoomState room, int player) {
         List<Card> legal = new ArrayList<>();
@@ -186,10 +204,29 @@ public final class MatchFlow {
         if (candidates.isEmpty()) {
             candidates.addAll(legal);
         }
+        int opponent = player == 1 ? 2 : 1;
+        double myDamage = player == 1 ? room.getDamage1() : room.getDamage2();
+        if (!room.isMustCover()
+                && room.hand(player).size() == 2
+                && myDamage < 5.0
+                && room.hand(opponent).size() >= 2) {
+            Card saint = null;
+            Card other = null;
+            for (Card card : room.hand(player)) {
+                if (CardCatalog.healsOnFinish(card) && CardCatalog.ordersColor(card)) {
+                    saint = card;
+                } else {
+                    other = card;
+                }
+            }
+            if (saint != null && other != null && !CardCatalog.mustCover(other) && candidates.contains(saint)) {
+                return saint;
+            }
+        }
         int best = Integer.MAX_VALUE;
         List<Card> tier = new ArrayList<>();
         for (Card card : candidates) {
-            int priority = botPriority(card);
+            int priority = botPriority(room, player, card);
             if (priority < best) {
                 best = priority;
                 tier.clear();
@@ -198,38 +235,80 @@ public final class MatchFlow {
                 tier.add(card);
             }
         }
-        if (best == 2) {
+        if (CardCatalog.mustCover(tier.get(0))) {
             return rarestColorSix(room, player, tier);
         }
         return tier.get(room.getRandom().nextInt(tier.size()));
     }
 
     /**
-     * Bot play order (lower is sooner): seven / red king → ace → six → other → queen.
+     * Bot play order (lower is sooner). Context-aware for six-chains, rally targets, and peaceful cards.
      */
-    static int botPriority(Card card) {
+    static int botPriority(RoomState room, int player, Card card) {
+        if (room.getSixChain() > 0) {
+            if (CardCatalog.mustCover(card)) {
+                return 0;
+            }
+            if (card.units() >= 8) {
+                return CardCatalog.isPeaceful(card) ? 2 : 1;
+            }
+            if (CardCatalog.hasRetinue(card)) {
+                return 3;
+            }
+            if (CardCatalog.opponentDraws(card) > 0 || CardCatalog.skipsOpponent(card)) {
+                return 4;
+            }
+            if (CardCatalog.ordersColor(card)) {
+                return 6;
+            }
+            return 5;
+        }
         if (CardCatalog.opponentDraws(card) > 0) {
             return 0;
         }
-        if (CardCatalog.skipsOpponent(card)) {
+        if (CardCatalog.ralliesAllies(card) && countAlliedColorUnits(room, player, card.color()) >= 3) {
             return 1;
         }
-        if (CardCatalog.mustCover(card)) {
+        if (CardCatalog.skipsOpponent(card)) {
             return 2;
         }
+        if (CardCatalog.mustCover(card)) {
+            return 3;
+        }
         if (CardCatalog.ordersColor(card)) {
+            return 8;
+        }
+        if (CardCatalog.isPeaceful(card)) {
+            return 7;
+        }
+        if (card.units() >= 8) {
             return 4;
         }
-        return 3;
+        if (CardCatalog.hasRetinue(card)) {
+            return 5;
+        }
+        return 6;
     }
 
-    /** Another six or a same-color card remains after this six would leave the hand. */
+    static int countAlliedColorUnits(RoomState room, int player, String color) {
+        int count = 0;
+        for (Circle unit : room.getUnits()) {
+            if (unit.getPlayer() == player && color.equals(unit.getColor())) {
+                count++;
+            }
+        }
+        return count;
+    }
+
+    /** Another VANGUARD card, a TRENDSETTER wildcard, or a same-color card remains after this six leaves hand. */
     static boolean canCoverSix(RoomState room, int player, Card six) {
         for (Card card : room.hand(player)) {
             if (card == six) {
                 continue;
             }
-            if ("6".equals(card.rank()) || card.color().equals(six.color())) {
+            if (CardCatalog.mustCover(card)
+                    || CardCatalog.ordersColor(card)
+                    || card.color().equals(six.color())) {
                 return true;
             }
         }
@@ -262,23 +341,35 @@ public final class MatchFlow {
     }
 
     /**
-     * Color a queen orders for the bot: red if the hand holds the red king; else a seven's color;
-     * else an ace's color; else the color held most (ties go to catalog order).
+     * Color a queen orders for the bot: red if holding an infiltrator; else an agitator's color;
+     * else a saboteur's color; else green (medic) when damaged ≥70; else a rally king's color
+     * when ≥2 allied units of that color are on the field; else the color held most (ties prefer
+     * non-peaceful cards, then catalog order).
      */
     public static String favoriteColor(RoomState room, int player, Card played) {
         String fromKing = null;
         String fromSeven = null;
         String fromAce = null;
+        String fromMedic = null;
+        String fromRally = null;
+        double myDamage = player == 1 ? room.getDamage1() : room.getDamage2();
         for (Card card : room.hand(player)) {
             if (card == played) {
                 continue;
             }
-            if (fromKing == null && CardCatalog.hasCardEffect(card)) {
+            if (fromKing == null && CardCatalog.hasTag(card, CardTag.INFILTRATOR)) {
                 fromKing = card.color();
-            } else if (fromSeven == null && "7".equals(card.rank())) {
+            } else if (fromSeven == null && CardCatalog.hasTag(card, CardTag.AGITATOR)) {
                 fromSeven = card.color();
             } else if (fromAce == null && CardCatalog.skipsOpponent(card)) {
                 fromAce = card.color();
+            }
+            if (fromMedic == null && myDamage >= 70.0 && CardCatalog.hasTag(card, CardTag.MEDIC)) {
+                fromMedic = card.color();
+            }
+            if (fromRally == null && CardCatalog.ralliesAllies(card)
+                    && countAlliedColorUnits(room, player, card.color()) >= 2) {
+                fromRally = card.color();
             }
         }
         if (fromKing != null) {
@@ -290,18 +381,30 @@ public final class MatchFlow {
         if (fromAce != null) {
             return fromAce;
         }
+        if (fromMedic != null) {
+            return fromMedic;
+        }
+        if (fromRally != null) {
+            return fromRally;
+        }
         String best = played.color();
         int bestCount = -1;
+        int bestNonPeaceful = -1;
         for (String color : CardCatalog.COLORS) {
             int count = 0;
+            int nonPeaceful = 0;
             for (Card card : room.hand(player)) {
                 if (card != played && color.equals(card.color())) {
                     count++;
+                    if (!CardCatalog.isPeaceful(card)) {
+                        nonPeaceful++;
+                    }
                 }
             }
-            if (count > bestCount) {
+            if (count > bestCount || (count == bestCount && nonPeaceful > bestNonPeaceful)) {
                 best = color;
                 bestCount = count;
+                bestNonPeaceful = nonPeaceful;
             }
         }
         return best;
@@ -309,7 +412,10 @@ public final class MatchFlow {
 
     /** Plays one card for a player who does not choose by hand: the bot, or a burnt-out candle. */
     public static String autoPlay(RoomState room, int player, Card card) {
-        String order = CardCatalog.ordersColor(card) ? favoriteColor(room, player, card) : null;
+        boolean finishingMercy = CardCatalog.healsOnFinish(card) && room.hand(player).size() == 1;
+        String order = !finishingMercy && CardCatalog.ordersColor(card)
+                ? favoriteColor(room, player, card)
+                : null;
         return play(room, player, card.color(), card.rank(), order);
     }
 
@@ -343,33 +449,79 @@ public final class MatchFlow {
             return ILLEGAL_CARD;
         }
         boolean orders = CardCatalog.ordersColor(taken);
+        boolean finishingWithMercy = CardCatalog.healsOnFinish(taken) && hand.size() == 1;
         String order = orderColor == null ? "" : orderColor.trim().toLowerCase();
-        if (orders && !CardCatalog.COLORS.contains(order)) {
+        if (orders && !finishingWithMercy && !CardCatalog.COLORS.contains(order)) {
             return CHOOSE_COLOR;
         }
-        room.setOrderedColor(orders ? order : null);
+        room.setOrderedColor(orders && !finishingWithMercy ? order : null);
         hand.remove(handIndex);
         room.getDiscard().add(taken);
-        List<Circle> spawned = UnitSpawner.spawn(
-                room,
-                player,
-                taken.units(),
-                taken.color(),
-                who -> "p" + who + "-" + room.nextUnitSerial());
-        room.getUnits().addAll(spawned);
-        room.setRemoved(new ArrayList<>(MotionStep.resolveOverlaps(room.getUnits())));
+        boolean isSix = CardCatalog.mustCover(taken);
+        int nextSixChain = isSix ? room.getSixChain() + 1 : 0;
+        if (finishingWithMercy) {
+            int heal = CardTag.SAINT_BASE_HEAL + CardTag.SAINT_SIX_HEAL * room.getSixChain();
+            room.setQueenFinishHeal(heal);
+            room.setRemoved(List.of());
+        } else {
+            room.setQueenFinishHeal(0);
+            int unitHits;
+            double unitPower;
+            if (isSix) {
+                unitHits = 1;
+                unitPower = ColorEffects.DEFAULT_EXIT_DAMAGE;
+            } else {
+                double bonus = room.getSixChain() * ColorEffects.SIX_DAMAGE_BONUS;
+                if (CardCatalog.isJuggernaut(taken)) {
+                    unitHits = ColorEffects.aceHits(taken.color());
+                    unitPower = ColorEffects.ACE_POWER + bonus;
+                } else {
+                    unitHits = ColorEffects.startingHits(taken.color());
+                    double basePower = ColorEffects.defaultPower(taken.color());
+                    if (CardCatalog.isPeaceful(taken)) {
+                        basePower *= CardTag.PEACEFUL_POWER_MULT;
+                    }
+                    unitPower = basePower + bonus;
+                }
+            }
+            if (CardCatalog.ralliesAllies(taken)) {
+                for (Circle unit : room.getUnits()) {
+                    if (unit.getPlayer() == player && taken.color().equals(unit.getColor())) {
+                        unit.addPower(CardTag.RALLY_POWER_BONUS);
+                    }
+                }
+            }
+            List<Circle> spawned;
+            if (!isSix && CardCatalog.hasRetinue(taken)) {
+                double commanderPower = unitPower + CardTag.RETINUE_COMMANDER_EXTRA_POWER;
+                spawned = UnitSpawner.spawnRetinue(
+                        room,
+                        player,
+                        taken.units(),
+                        taken.color(),
+                        unitHits,
+                        unitPower,
+                        unitHits,
+                        commanderPower,
+                        who -> "p" + who + "-" + room.nextUnitSerial());
+            } else {
+                boolean blink = !isSix && CardCatalog.hasBlink(taken);
+                spawned = UnitSpawner.spawn(
+                        room,
+                        player,
+                        taken.units(),
+                        taken.color(),
+                        unitHits,
+                        unitPower,
+                        blink,
+                        who -> "p" + who + "-" + room.nextUnitSerial());
+            }
+            room.getUnits().addAll(spawned);
+            room.setRemoved(new ArrayList<>(MotionStep.resolveOverlaps(room.getUnits())));
+        }
         int opponent = player == 1 ? 2 : 1;
         int draws = CardCatalog.opponentDraws(taken);
-        if (CardCatalog.mustCover(taken)) {
-            room.setNotice(SIX);
-            giveTurn(room, player);
-            room.setMustCover(true);
-        } else if (CardCatalog.skipsOpponent(taken)) {
-            room.setNotice(ACE);
-            giveTurn(room, player);
-        } else if (draws > 0) {
-            room.setNotice(CardCatalog.hasCardEffect(taken) ? RED_KING : SEVEN);
-            giveTurn(room, opponent);
+        if (draws > 0) {
             for (int i = 0; i < draws; i++) {
                 Card drawn = takeFromDeck(room);
                 if (drawn == null) {
@@ -377,9 +529,32 @@ public final class MatchFlow {
                 }
                 room.hand(opponent).add(drawn);
             }
+        }
+        int nextTurn;
+        if (isSix) {
+            room.setNotice(SIX);
+            nextTurn = player;
+        } else if (CardCatalog.skipsOpponent(taken)) {
+            room.setNotice(draws > 0 ? SEVEN : ACE);
+            nextTurn = player;
+        } else if (draws > 0) {
+            room.setNotice(CardCatalog.hasTag(taken, CardTag.INFILTRATOR) ? RED_KING : SEVEN);
+            nextTurn = opponent;
         } else {
             room.setNotice(orders ? QUEEN : PLAYED);
-            giveTurn(room, opponent);
+            nextTurn = opponent;
+        }
+        if (isSpawning(room)) {
+            room.setPendingNextTurn(nextTurn);
+            room.setDrewThisTurn(false);
+            room.setMustCover(isSix);
+            room.setSixChain(isSix ? nextSixChain : 0);
+        } else {
+            giveTurn(room, nextTurn);
+            if (isSix) {
+                room.setMustCover(true);
+                room.setSixChain(nextSixChain);
+            }
         }
         if (!hand.isEmpty() || room.isMustCover()) {
             replenishDeck(room);
@@ -414,11 +589,10 @@ public final class MatchFlow {
     }
 
     /**
-     * One tick of the field. Distance is half a second of the current pace.
-     * One {@link com.gridtactics.server.sim.FieldRules#STEP} every tick is 0.1 per second.
+     * One tick of the field. Distance is {@link FieldRules#STEP_MS} of the current pace.
      * A unit that reaches the far wall deals color-based wall damage (yellow half; green none).
      * Green {@link Removal#TURN}s at the enemy wall with no heal, runs home, then on home
-     * {@link Removal#EXIT} heals its owner by {@link ColorEffects#GREEN_HEAL}.
+     * {@link Removal#EXIT} heals its owner by its {@code power} (base {@link ColorEffects#GREEN_HEAL}).
      */
     public static void march(RoomState room) {
         march(room, System.currentTimeMillis());
@@ -444,6 +618,16 @@ public final class MatchFlow {
                 closeRoundOnDamage(room, now);
             }
         }
+        if (!room.isRoundClosed() && !isSpawning(room) && room.getPendingNextTurn() != 0) {
+            int next = room.getPendingNextTurn();
+            room.setPendingNextTurn(0);
+            if (room.isMustCover()) {
+                room.setTurn(next);
+                room.setDrewThisTurn(false);
+            } else {
+                giveTurn(room, next);
+            }
+        }
         if (room.isRoundClosed() && !hasActiveUnits(room)) {
             finishByDamage(room);
         }
@@ -460,6 +644,7 @@ public final class MatchFlow {
         } else {
             room.setNextRoundStarter(room.getRoundStarter());
         }
+        room.setPendingNextTurn(0);
         room.setRoundClosed(true);
         room.setBaseSpeed(FieldRules.FAST_SPEED);
         room.refreshPace(now);
@@ -486,11 +671,11 @@ public final class MatchFlow {
 
     private static void applyExit(RoomState room, Removal removal) {
         if (ColorEffects.isGreen(removal.color())) {
-            room.addDamage(removal.player(), -ColorEffects.GREEN_HEAL);
+            room.addDamage(removal.player(), -removal.power());
             return;
         }
         int wallOwner = removal.player() == 1 ? 2 : 1;
-        room.addDamage(wallOwner, ColorEffects.exitWallDamage(removal.color()));
+        room.addDamage(wallOwner, removal.power());
     }
 
     /**
@@ -498,7 +683,7 @@ public final class MatchFlow {
      * and the turn passes. Nothing is spawned and units are not moved.
      */
     public static void timeout(RoomState room) {
-        if (room.getPhase() != GamePhase.BATTLE || room.isRoundClosed()) {
+        if (room.getPhase() != GamePhase.BATTLE || room.isRoundClosed() || isSpawning(room)) {
             return;
         }
         int player = room.getTurn();
@@ -547,8 +732,10 @@ public final class MatchFlow {
 
     private static void giveTurn(RoomState room, int player) {
         room.setTurn(player);
+        room.setPendingNextTurn(0);
         room.setDrewThisTurn(false);
         room.setMustCover(false);
+        room.setSixChain(0);
     }
 
     public static void finish(RoomState room, String winner) {
@@ -558,7 +745,7 @@ public final class MatchFlow {
 
     /**
      * One hand is empty while the other still holds cards, whatever is left in the shared deck.
-     * The round closes: the cards left in the other hand deal half of their possible damage
+     * The round closes: non-peaceful cards left in the other hand deal half of their possible damage
      * (the sum of units, halved) to the player who held them. The shared deck is discarded
      * without damage. Units run at the fast pace, and nobody plays again until the field is clear.
      *
@@ -581,14 +768,25 @@ public final class MatchFlow {
         }
         int emptier = empty1 ? 1 : 2;
         int holder = emptier == 1 ? 2 : 1;
-        int possible = 0;
-        for (Card card : room.hand(holder)) {
-            possible += card.units();
+        int mercyHeal = room.getQueenFinishHeal();
+        room.setQueenFinishHeal(0);
+        if (mercyHeal > 0) {
+            room.hand(holder).clear();
+            room.getDeck().clear();
+            room.addDamage(emptier, -mercyHeal);
+        } else {
+            int possible = 0;
+            for (Card card : room.hand(holder)) {
+                if (!CardCatalog.isPeaceful(card)) {
+                    possible += card.units();
+                }
+            }
+            room.hand(holder).clear();
+            room.getDeck().clear();
+            room.addDamage(holder, possible / 2);
         }
-        room.hand(holder).clear();
-        room.getDeck().clear();
-        room.addDamage(holder, possible / 2);
         room.setNextRoundStarter(emptier);
+        room.setPendingNextTurn(0);
         room.setRoundClosed(true);
         room.setBaseSpeed(FieldRules.FAST_SPEED);
         room.refreshPace(System.currentTimeMillis());
@@ -667,6 +865,9 @@ public final class MatchFlow {
         }
         if (room.getTurn() != player) {
             return NOT_YOUR_TURN;
+        }
+        if (isSpawning(room)) {
+            return SPAWNING;
         }
         return null;
     }

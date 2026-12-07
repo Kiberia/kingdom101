@@ -22,7 +22,6 @@ public class RoomState {
     private String player2SecretKey;
     private boolean vsBot;
     private int botPlayerNumber;
-    private String spawnMode = FieldRules.SPAWN_MODE;
 
     private final List<Card> hand1 = new ArrayList<>();
     private final List<Card> hand2 = new ArrayList<>();
@@ -30,6 +29,8 @@ public class RoomState {
     private final List<Card> discard = new ArrayList<>();
     private final Random random;
     private int turn = 1;
+    /** Deferred next turn while gate waves of the previous card finish spawning (0 = none). */
+    private int pendingNextTurn;
     private int round = 1;
     /** Who opens the current round. Match starts with player 1. */
     private int roundStarter = 1;
@@ -50,6 +51,10 @@ public class RoomState {
     private boolean roundClosed;
     /** The player to move has played a six and must cover it before the turn passes. */
     private boolean mustCover;
+    /** Consecutive sixes played in the current cover chain (+0.5 power each to the covering card). */
+    private int sixChain;
+    /** Pending heal when closing a round on a SAINT card (replaces opponent truce rebellion damage). */
+    private int queenFinishHeal;
     /** The color a queen on top of the discard ordered. Null when the top card is not a queen. */
     private String orderedColor;
 
@@ -73,14 +78,6 @@ public class RoomState {
 
     public List<PendingSpawn> getPendingSpawns() {
         return pendingSpawns;
-    }
-
-    public String getSpawnMode() {
-        return spawnMode;
-    }
-
-    public void setSpawnMode(String spawnMode) {
-        this.spawnMode = FieldRules.normalizeSpawnMode(spawnMode);
     }
 
     public List<Removal> getRemoved() {
@@ -193,6 +190,14 @@ public class RoomState {
         this.turn = turn;
     }
 
+    public int getPendingNextTurn() {
+        return pendingNextTurn;
+    }
+
+    public void setPendingNextTurn(int pendingNextTurn) {
+        this.pendingNextTurn = pendingNextTurn;
+    }
+
     public int getRound() {
         return round;
     }
@@ -262,6 +267,22 @@ public class RoomState {
 
     public void setMustCover(boolean mustCover) {
         this.mustCover = mustCover;
+    }
+
+    public int getSixChain() {
+        return sixChain;
+    }
+
+    public void setSixChain(int sixChain) {
+        this.sixChain = sixChain;
+    }
+
+    public int getQueenFinishHeal() {
+        return queenFinishHeal;
+    }
+
+    public void setQueenFinishHeal(int queenFinishHeal) {
+        this.queenFinishHeal = queenFinishHeal;
     }
 
     public boolean isRoundClosed() {

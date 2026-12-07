@@ -46,6 +46,17 @@ public final class MatchSimulator {
                 ticks++;
                 continue;
             }
+            if (MatchFlow.isSpawning(room)) {
+                now = fieldTick(room, now);
+                ticks++;
+                if (room.getPhase() == GamePhase.BATTLE && !room.isRoundClosed() && !MatchFlow.isSpawning(room)) {
+                    resolveStuck(room);
+                    if (room.getPhase() == GamePhase.BATTLE && !room.isRoundClosed()) {
+                        room.beginTurn(now);
+                    }
+                }
+                continue;
+            }
             int wait = CardCatalog.BOT_MIN_MS
                     + room.getRandom().nextInt(CardCatalog.BOT_MAX_MS - CardCatalog.BOT_MIN_MS + 1);
             int thinkTicks = Math.max(1, wait / (int) FieldRules.STEP_MS);
@@ -60,7 +71,7 @@ public final class MatchSimulator {
                 plays++;
             }
             resolveStuck(room);
-            if (room.getPhase() == GamePhase.BATTLE && !room.isRoundClosed()) {
+            if (room.getPhase() == GamePhase.BATTLE && !room.isRoundClosed() && !MatchFlow.isSpawning(room)) {
                 room.beginTurn(now);
             }
         }
@@ -158,7 +169,7 @@ public final class MatchSimulator {
             return;
         }
         MatchFlow.truce(room);
-        if (room.getPhase() != GamePhase.BATTLE || room.isRoundClosed()) {
+        if (room.getPhase() != GamePhase.BATTLE || room.isRoundClosed() || MatchFlow.isSpawning(room)) {
             return;
         }
         int guard = 0;

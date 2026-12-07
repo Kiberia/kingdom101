@@ -1,18 +1,101 @@
 {
   "colors": ["yellow", "green", "blue", "red"],
+  "tags": {
+    "vanguard": {
+      "name": "Застрельщик",
+      "mustCover": true,
+      "fixedHits": 1,
+      "fixedPower": 1,
+      "coverDamageBonus": 0.5
+    },
+    "agitator": {
+      "name": "Агитатор",
+      "opponentDraws": 2
+    },
+    "saboteur": {
+      "name": "Диверсант",
+      "skipsOpponent": true
+    },
+    "peaceful": {
+      "name": "Мирный",
+      "rebellionDamage": false,
+      "powerMult": 0.5
+    },
+    "blink": {
+      "name": "Скачок",
+      "triggerRadius": 0.25,
+      "jumpDistance": 0.5,
+      "uses": 1
+    },
+    "infiltrator": {
+      "name": "Инфильтратор",
+      "opponentDraws": 5
+    },
+    "rally": {
+      "name": "Знаменосец",
+      "allySameColorPowerBonus": 0.5
+    },
+    "retinue": {
+      "name": "Свита",
+      "escortCount": 3,
+      "commanderExtraPower": 1,
+      "commanderGateIndex": 1,
+      "targetSpread": 0.25
+    },
+    "trendsetter": {
+      "name": "Трендосетер",
+      "ordersColor": true
+    },
+    "saint": {
+      "name": "Святой",
+      "finishHealBase": 20,
+      "finishHealPerSix": 5
+    },
+    "juggernaut": {
+      "name": "Джаггернаут",
+      "hits": 2,
+      "yellowHits": 3,
+      "power": 3
+    },
+    "swift": {
+      "name": "Стремительный",
+      "speedMult": 1.5
+    },
+    "medic": {
+      "name": "Медик",
+      "returnsHomeToHeal": true,
+      "baseHeal": 1
+    },
+    "shielded": {
+      "name": "Щитоносец",
+      "baseHits": 2,
+      "exitDamage": 0.5,
+      "vsSameTagHits": 2
+    },
+    "evasive": {
+      "name": "Изворотливый",
+      "sineAmplitude": 0.25
+    }
+  },
+  "colorTags": {
+    "red": ["swift"],
+    "green": ["medic"],
+    "yellow": ["shielded"],
+    "blue": ["evasive"]
+  },
   "ranks": [
-    { "id": "6", "units": 6, "mustCover": true },
-    { "id": "7", "units": 7, "opponentDraws": 2 },
-    { "id": "8", "units": 8 },
-    { "id": "9", "units": 9 },
-    { "id": "10", "units": 10 },
-    { "id": "jack", "units": 2 },
-    { "id": "queen", "units": 3, "ordersColor": true },
-    { "id": "king", "units": 4 },
-    { "id": "ace", "units": 11, "skipsOpponent": true }
+    { "id": "6", "units": 1, "tags": ["vanguard"] },
+    { "id": "7", "units": 1, "tags": ["agitator", "saboteur"] },
+    { "id": "8", "units": 8, "tags": [] },
+    { "id": "9", "units": 9, "tags": [] },
+    { "id": "10", "name": "peasant", "units": 10, "tags": ["peaceful"] },
+    { "id": "jack", "units": 2, "tags": ["blink"] },
+    { "id": "queen", "units": 1, "tags": ["trendsetter", "saint"] },
+    { "id": "king", "units": 4, "tags": ["rally", "retinue"] },
+    { "id": "ace", "units": 1, "tags": ["saboteur", "juggernaut"] }
   ],
-  "cardEffects": [
-    { "color": "red", "rank": "king", "opponentDraws": 5 }
+  "cardTags": [
+    { "color": "red", "rank": "king", "tags": ["infiltrator"] }
   ],
   "handSize": 4,
   "losingDamage": 101,

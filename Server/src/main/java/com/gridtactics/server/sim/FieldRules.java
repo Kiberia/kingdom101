@@ -10,6 +10,9 @@ public final class FieldRules {
     public static final double MAX_X = 12;
     public static final double MIN_Y = -3;
     public static final double MAX_Y = 3;
+    /** Vertical bounds for unit attack targets on the enemy wall. */
+    public static final double DEST_MIN_Y = -2.5;
+    public static final double DEST_MAX_Y = 2.5;
     public static final double RADIUS = 0.05;
     /** Distance the center travels on each server step. */
     public static final double STEP = 0.05;
@@ -23,8 +26,8 @@ public final class FieldRules {
     public static final double CELL = 0.5;
     /** Used by {@link CircleSpawner} motion openings only. */
     public static final int UNITS_PER_PLAYER = 4;
-    /** How often the field takes one {@link #STEP}. 500 ms at {@link #STEP} is 0.1 per second. */
-    public static final long STEP_MS = 500;
+    /** How often the field ticks (250 ms; at {@link #STEP} = 0.05 that is 0.2 per second). */
+    public static final long STEP_MS = 250;
     /** Far enough for a unit to walk the full width at one {@link #STEP} per tick. */
     public static final int MAX_STEPS = 800;
 
@@ -32,25 +35,9 @@ public final class FieldRules {
     public static final double[] GATE_Y = {-2, 0, 2};
     public static final int GATE_COUNT = GATE_Y.length;
     /** Delay between launch waves when more units than gates. */
-    public static final long WAVE_GAP_MS = 500;
+    public static final long WAVE_GAP_MS = 250;
     public static final int WAVE_GAP_STEPS = (int) (WAVE_GAP_MS / STEP_MS);
 
-    public static final String SPAWN_GATES = "gates";
-    public static final String SPAWN_WALL = "wall";
-    /** Default spawn mode from field.json. */
-    public static final String SPAWN_MODE = SPAWN_GATES;
-
     private FieldRules() {
-    }
-
-    public static String normalizeSpawnMode(String raw) {
-        if (raw == null) {
-            return SPAWN_MODE;
-        }
-        String mode = raw.trim().toLowerCase();
-        if (SPAWN_WALL.equals(mode)) {
-            return SPAWN_WALL;
-        }
-        return SPAWN_GATES;
     }
 }

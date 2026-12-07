@@ -28,6 +28,8 @@ public class RoomMessage {
     private int turnSeconds;
     private boolean drew;
     private boolean mustCover;
+    private int sixChain;
+    private boolean spawning;
     private boolean roundClosed;
     private double minX;
     private double maxX;
@@ -41,7 +43,6 @@ public class RoomMessage {
     private long stepMs;
     private List<Double> gateY;
     private long waveGapMs;
-    private String spawnMode;
     private List<Circle> units;
     private List<Removal> removed;
     private String winner;
@@ -61,7 +62,8 @@ public class RoomMessage {
         message.turn = room.getTurn();
         message.you = playerNumber;
         message.yourTurn = room.getPhase() == GamePhase.BATTLE && room.getTurn() == playerNumber;
-        message.canPlay = message.yourTurn && MatchFlow.canPlay(room, playerNumber);
+        message.spawning = MatchFlow.isSpawning(room);
+        message.canPlay = message.yourTurn && !message.spawning && MatchFlow.canPlay(room, playerNumber);
         message.damage1 = room.getDamage1();
         message.damage2 = room.getDamage2();
         message.losingDamage = CardCatalog.LOSING_DAMAGE;
@@ -77,6 +79,7 @@ public class RoomMessage {
         message.turnSeconds = CardCatalog.TURN_SECONDS;
         message.drew = room.isDrewThisTurn();
         message.mustCover = room.isMustCover();
+        message.sixChain = room.getSixChain();
         message.roundClosed = room.isRoundClosed();
         message.minX = FieldRules.MIN_X;
         message.maxX = FieldRules.MAX_X;
@@ -90,7 +93,6 @@ public class RoomMessage {
         message.stepMs = FieldRules.STEP_MS;
         message.gateY = List.of(FieldRules.GATE_Y[0], FieldRules.GATE_Y[1], FieldRules.GATE_Y[2]);
         message.waveGapMs = FieldRules.WAVE_GAP_MS;
-        message.spawnMode = room.getSpawnMode();
         message.units = new ArrayList<>();
         for (Circle circle : room.getUnits()) {
             message.units.add(circle.copy());
@@ -165,10 +167,6 @@ public class RoomMessage {
 
     public long getWaveGapMs() {
         return waveGapMs;
-    }
-
-    public String getSpawnMode() {
-        return spawnMode;
     }
 
     public List<Circle> getUnits() {
@@ -257,6 +255,14 @@ public class RoomMessage {
 
     public boolean isMustCover() {
         return mustCover;
+    }
+
+    public int getSixChain() {
+        return sixChain;
+    }
+
+    public boolean isSpawning() {
+        return spawning;
     }
 
     public boolean isRoundClosed() {

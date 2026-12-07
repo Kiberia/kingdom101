@@ -8,6 +8,7 @@ import com.gridtactics.server.model.PlayerInfo;
 import com.gridtactics.server.model.RoomMessage;
 import com.gridtactics.server.model.RoomState;
 import com.gridtactics.server.sim.FieldRules;
+import jakarta.annotation.PreDestroy;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -16,6 +17,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.stereotype.Service;
 
@@ -28,11 +30,22 @@ public class RoomService {
     private final Map<String, ScheduledFuture<?>> tickTimers = new ConcurrentHashMap<>();
     private final Map<String, ScheduledFuture<?>> candles = new ConcurrentHashMap<>();
     private final Map<String, ScheduledFuture<?>> botTurns = new ConcurrentHashMap<>();
-    private final ScheduledExecutorService scheduler = Executors.newScheduledThreadPool(2);
-
+    private final ScheduledExecutorService scheduler;
 
     public RoomService(SimpMessagingTemplate messaging) {
         this.messaging = messaging;
+        int threads = Math.max(4, Runtime.getRuntime().availableProcessors());
+        AtomicInteger serial = new AtomicInteger(1);
+        this.scheduler = Executors.newScheduledThreadPool(threads, runnable -> {
+            Thread thread = new Thread(runnable, "room-sim-" + serial.getAndIncrement());
+            thread.setDaemon(true);
+            return thread;
+        });
+    }
+
+    @PreDestroy
+    public void shutdown() {
+        scheduler.shutdownNow();
     }
 
     public RoomState createRoom(String roomId, List<PlayerInfo> players) {
@@ -41,48 +54,81 @@ public class RoomService {
         return room;
     }
 
-    public synchronized void startRoom(RoomState room) {
-        MatchFlow.deal(room);
-        room.setPhase(GamePhase.BATTLE);
-        room.setStep(0);
-        room.setRemoved(List.of());
-        room.setTurn(1);
-        resolveStuck(room);
-        handOff(room);
-        pushState(room);
-        ScheduledFuture<?> future = scheduler.scheduleAtFixedRate(
-                () -> tick(room.getRoomId()),
-                FieldRules.STEP_MS,
-                FieldRules.STEP_MS,
-                TimeUnit.MILLISECONDS);
-        tickTimers.put(room.getRoomId(), future);
+    public void startRoom(RoomState room) {
+        synchronized (room) {
+            MatchFlow.deal(room);
+            room.setPhase(GamePhase.BATTLE);
+            room.setStep(0);
+            room.setRemoved(List.of());
+            room.setTurn(1);
+            resolveStuck(room);
+            handOff(room);
+            pushState(room);
+            ScheduledFuture<?> future = scheduler.scheduleAtFixedRate(
+                    () -> tick(room.getRoomId()),
+                    FieldRules.STEP_MS,
+                    FieldRules.STEP_MS,
+                    TimeUnit.MILLISECONDS);
+            tickTimers.put(room.getRoomId(), future);
+        }
     }
 
-    private synchronized void tick(String roomId) {
+    private void tick(String roomId) {
         RoomState room = rooms.get(roomId);
-        if (room == null || room.getPhase() != GamePhase.BATTLE) {
+        if (room == null) {
             cancelTick(roomId);
             cancelCandle(roomId);
             cancelBot(roomId);
             return;
         }
-        MatchFlow.march(room);
-        if (room.getPhase() == GamePhase.BATTLE) {
-            if (room.isRoundClosed()) {
+        synchronized (room) {
+            if (room.getPhase() != GamePhase.BATTLE) {
+                cancelTick(roomId);
+                cancelCandle(roomId);
+                cancelBot(roomId);
+                return;
+            }
+            boolean wasSpawning = MatchFlow.isSpawning(room);
+            boolean hadFieldActivity = !room.getUnits().isEmpty() || wasSpawning;
+            int prevRound = room.getRound();
+            int prevTurn = room.getTurn();
+            boolean prevClosed = room.isRoundClosed();
+            double prevSpeed = room.getSpeed();
+
+            MatchFlow.march(room);
+            if (room.getPhase() == GamePhase.BATTLE) {
+                if (room.isRoundClosed()) {
+                    cancelCandle(roomId);
+                    cancelBot(roomId);
+                }
+                int round = room.getRound();
+                MatchFlow.settle(room);
+                if (room.getPhase() == GamePhase.BATTLE && room.getRound() != round) {
+                    resolveStuck(room);
+                    handOff(room);
+                } else if (room.getPhase() == GamePhase.BATTLE && !room.isRoundClosed()
+                        && wasSpawning && !MatchFlow.isSpawning(room)) {
+                    resolveStuck(room);
+                    handOff(room);
+                }
+            }
+            boolean changed = hadFieldActivity
+                    || !room.getUnits().isEmpty()
+                    || !room.getRemoved().isEmpty()
+                    || MatchFlow.isSpawning(room)
+                    || room.getPhase() != GamePhase.BATTLE
+                    || room.getRound() != prevRound
+                    || room.getTurn() != prevTurn
+                    || room.isRoundClosed() != prevClosed
+                    || Math.abs(room.getSpeed() - prevSpeed) > 1e-9;
+            if (changed) {
+                pushState(room);
+            }
+            if (room.getPhase() == GamePhase.GAMEOVER) {
+                cancelTick(roomId);
                 cancelCandle(roomId);
                 cancelBot(roomId);
             }
-            int round = room.getRound();
-            MatchFlow.settle(room);
-            if (room.getPhase() == GamePhase.BATTLE && room.getRound() != round) {
-                handOff(room);
-            }
-        }
-        pushState(room);
-        if (room.getPhase() == GamePhase.GAMEOVER) {
-            cancelTick(roomId);
-            cancelCandle(roomId);
-            cancelBot(roomId);
         }
     }
 
@@ -113,24 +159,29 @@ public class RoomService {
         candles.put(roomId, future);
     }
 
-    private synchronized void candle(String roomId, int player, int token) {
+    private void candle(String roomId, int player, int token) {
         RoomState room = rooms.get(roomId);
-        if (room == null || room.getPhase() != GamePhase.BATTLE) {
+        if (room == null) {
             return;
         }
-        if (room.getTurn() != player || room.getTurnToken() != token) {
-            return;
+        synchronized (room) {
+            if (room.getPhase() != GamePhase.BATTLE) {
+                return;
+            }
+            if (room.getTurn() != player || room.getTurnToken() != token) {
+                return;
+            }
+            MatchFlow.timeout(room);
+            resolveStuck(room);
+            handOff(room);
+            pushState(room);
+            stopIfOver(room);
         }
-        MatchFlow.timeout(room);
-        resolveStuck(room);
-        handOff(room);
-        pushState(room);
-        stopIfOver(room);
     }
 
     /** Human turns get a candle. The bot, when it is to move, plays one legal card. */
     private void handOff(RoomState room) {
-        if (room.getPhase() != GamePhase.BATTLE || room.isRoundClosed()) {
+        if (room.getPhase() != GamePhase.BATTLE || room.isRoundClosed() || MatchFlow.isSpawning(room)) {
             room.setTurnDeadlineMs(0);
             cancelCandle(room.getRoomId());
             cancelBot(room.getRoomId());
@@ -164,43 +215,48 @@ public class RoomService {
         botTurns.put(roomId, future);
     }
 
-    private synchronized void botPlay(String roomId, int player, int token) {
+    private void botPlay(String roomId, int player, int token) {
         RoomState room = rooms.get(roomId);
-        if (room == null || room.getPhase() != GamePhase.BATTLE) {
+        if (room == null) {
             return;
         }
-        if (room.getTurn() != player || room.getTurnToken() != token) {
-            return;
-        }
-        Card card = MatchFlow.randomLegal(room, player);
-        if (card == null && room.isMustCover()) {
-            MatchFlow.drawUntilPlayable(room, player);
-            card = MatchFlow.randomLegal(room, player);
-        } else if (card == null && MatchFlow.canDraw(room)) {
-            MatchFlow.draw(room, player);
-            card = MatchFlow.randomLegal(room, player);
-        }
-        if (card == null) {
+        synchronized (room) {
+            if (room.getPhase() != GamePhase.BATTLE) {
+                return;
+            }
+            if (room.getTurn() != player || room.getTurnToken() != token) {
+                return;
+            }
+            Card card = MatchFlow.randomLegal(room, player);
+            if (card == null && room.isMustCover()) {
+                MatchFlow.drawUntilPlayable(room, player);
+                card = MatchFlow.randomLegal(room, player);
+            } else if (card == null && MatchFlow.canDraw(room)) {
+                MatchFlow.draw(room, player);
+                card = MatchFlow.randomLegal(room, player);
+            }
+            if (card == null) {
+                resolveStuck(room);
+                handOff(room);
+                pushState(room);
+                stopIfOver(room);
+                return;
+            }
+            String error = MatchFlow.autoPlay(room, player, card);
+            if (error != null) {
+                resolveStuck(room);
+                handOff(room);
+                pushState(room);
+                stopIfOver(room);
+                return;
+            }
+            room.setTurnDeadlineMs(0);
+            pushState(room);
             resolveStuck(room);
             handOff(room);
             pushState(room);
             stopIfOver(room);
-            return;
         }
-        String error = MatchFlow.autoPlay(room, player, card);
-        if (error != null) {
-            resolveStuck(room);
-            handOff(room);
-            pushState(room);
-            stopIfOver(room);
-            return;
-        }
-        room.setTurnDeadlineMs(0);
-        pushState(room);
-        resolveStuck(room);
-        handOff(room);
-        pushState(room);
-        stopIfOver(room);
     }
 
     private void stopIfOver(RoomState room) {
@@ -220,65 +276,71 @@ public class RoomService {
         Optional.ofNullable(candles.remove(roomId)).ifPresent(future -> future.cancel(false));
     }
 
-    public synchronized void play(String roomId, String playerId, String streamKey, String color, String rank,
+    public void play(String roomId, String playerId, String streamKey, String color, String rank,
             String orderColor) {
         RoomState room = rooms.get(roomId);
         if (room == null) {
             return;
         }
-        int player = room.authorize(playerId, streamKey);
-        if (player < 0) {
-            return;
-        }
-        String error = MatchFlow.play(room, player, color, rank, orderColor);
-        if (error != null) {
-            sendError(room, player, error);
-            return;
-        }
-        room.setTurnDeadlineMs(0);
-        pushState(room);
-        resolveStuck(room);
-        handOff(room);
-        pushState(room);
-        stopIfOver(room);
-    }
-
-    public synchronized void draw(String roomId, String playerId, String streamKey) {
-        RoomState room = rooms.get(roomId);
-        if (room == null) {
-            return;
-        }
-        int player = room.authorize(playerId, streamKey);
-        if (player < 0) {
-            return;
-        }
-        long deadline = room.getTurnDeadlineMs();
-        String error = MatchFlow.draw(room, player);
-        if (error != null) {
-            sendError(room, player, error);
-            return;
-        }
-        room.setTurnDeadlineMs(deadline);
-        if (!MatchFlow.canPlay(room, player)) {
-            resolveStuck(room);
-            if (room.getTurn() != player || room.isRoundClosed() || room.getPhase() != GamePhase.BATTLE) {
-                handOff(room);
+        synchronized (room) {
+            int player = room.authorize(playerId, streamKey);
+            if (player < 0) {
+                return;
             }
+            String error = MatchFlow.play(room, player, color, rank, orderColor);
+            if (error != null) {
+                sendError(room, player, error);
+                return;
+            }
+            room.setTurnDeadlineMs(0);
+            pushState(room);
+            resolveStuck(room);
+            handOff(room);
+            pushState(room);
+            stopIfOver(room);
         }
-        pushState(room);
-        stopIfOver(room);
     }
 
-    public synchronized void sync(String roomId, String playerId, String streamKey) {
+    public void draw(String roomId, String playerId, String streamKey) {
         RoomState room = rooms.get(roomId);
         if (room == null) {
             return;
         }
-        int player = room.authorize(playerId, streamKey);
-        if (player < 0) {
+        synchronized (room) {
+            int player = room.authorize(playerId, streamKey);
+            if (player < 0) {
+                return;
+            }
+            long deadline = room.getTurnDeadlineMs();
+            String error = MatchFlow.draw(room, player);
+            if (error != null) {
+                sendError(room, player, error);
+                return;
+            }
+            room.setTurnDeadlineMs(deadline);
+            if (!MatchFlow.canPlay(room, player)) {
+                resolveStuck(room);
+                if (room.getTurn() != player || room.isRoundClosed() || room.getPhase() != GamePhase.BATTLE) {
+                    handOff(room);
+                }
+            }
+            pushState(room);
+            stopIfOver(room);
+        }
+    }
+
+    public void sync(String roomId, String playerId, String streamKey) {
+        RoomState room = rooms.get(roomId);
+        if (room == null) {
             return;
         }
-        sendState(room, player);
+        synchronized (room) {
+            int player = room.authorize(playerId, streamKey);
+            if (player < 0) {
+                return;
+            }
+            sendState(room, player);
+        }
     }
 
     /**
@@ -291,7 +353,7 @@ public class RoomService {
             return;
         }
         MatchFlow.truce(room);
-        if (room.getPhase() != GamePhase.BATTLE || room.isRoundClosed()) {
+        if (room.getPhase() != GamePhase.BATTLE || room.isRoundClosed() || MatchFlow.isSpawning(room)) {
             return;
         }
         int guard = 0;
