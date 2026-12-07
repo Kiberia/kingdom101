@@ -76,6 +76,7 @@ func _ready() -> void:
 	theme.default_font_size = 16
 	self.theme = theme
 	_style_hud()
+	_add_color_legend()
 	_stomp = load("res://scripts/stomp_socket.gd").new()
 	add_child(_stomp)
 	_stomp.stomp_connected.connect(_on_stomp_connected)
@@ -89,134 +90,19 @@ func _ready() -> void:
 func _process(_delta: float) -> void:
 	_paint_candle()
 
-func _build_ui() -> void:
-	_field = load("res://scripts/field_view.gd").new()
-	_field.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_field.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(_field)
-
-	var hud := Control.new()
-	hud.set_anchors_preset(Control.PRESET_FULL_RECT)
-	hud.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(hud)
-
-	var top_wrap := MarginContainer.new()
-	top_wrap.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
-	top_wrap.grow_vertical = Control.GROW_DIRECTION_END
-	top_wrap.add_theme_constant_override("margin_left", 12)
-	top_wrap.add_theme_constant_override("margin_right", 12)
-	top_wrap.add_theme_constant_override("margin_top", 12)
-	top_wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	hud.add_child(top_wrap)
-
-	var top_panel := _hud_panel()
-	top_wrap.add_child(top_panel)
-	var top := VBoxContainer.new()
-	top.add_theme_constant_override("separation", 6)
-	top_panel.add_child(top)
-
-	var join_row := HBoxContainer.new()
-	join_row.add_theme_constant_override("separation", 8)
-	top.add_child(join_row)
-
-	_url_edit = LineEdit.new()
-	_url_edit.text = "ws://127.0.0.1:8080/ws"
-	_url_edit.custom_minimum_size = Vector2(320, 0)
-	_url_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	join_row.add_child(_url_edit)
-
-	_name_edit = LineEdit.new()
-	_name_edit.text = "Игрок"
-	_name_edit.placeholder_text = "Имя"
-	_name_edit.custom_minimum_size = Vector2(160, 0)
-	join_row.add_child(_name_edit)
-
-	_join_button = Button.new()
-	_join_button.text = "В очередь"
-	_join_button.pressed.connect(_on_join)
-	join_row.add_child(_join_button)
-
-	_bot_button = Button.new()
-	_bot_button.text = "Против бота"
-	_bot_button.pressed.connect(_on_bot)
-	join_row.add_child(_bot_button)
-
-	_status = _hud_label("В очередь — живой соперник. Против бота — партия сразу.")
-	top.add_child(_status)
-
-	var info_row := HBoxContainer.new()
-	info_row.add_theme_constant_override("separation", 16)
-	top.add_child(info_row)
-
-	_damage = _hud_label("По вам: 0 / 101    По сопернику: 0 / 101")
-	_damage.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	info_row.add_child(_damage)
-
-	_candle_label = _hud_label("Свечка")
-	info_row.add_child(_candle_label)
-
-	_candle = ProgressBar.new()
-	_candle.custom_minimum_size = Vector2(180, 18)
-	_candle.max_value = 10
-	_candle.value = 10
-	_candle.show_percentage = false
-	_candle.visible = false
+func _style_hud() -> void:
+	_style_panel(_top_panel)
+	_style_panel(_bottom_panel)
+	for label in [_status, _damage, _candle_label, _discard_note, _hand_title, _order_title, _deck_label]:
+		_style_label(label)
 	var flame := StyleBoxFlat.new()
 	flame.bg_color = Color(0.95, 0.55, 0.12)
 	_candle.add_theme_stylebox_override("fill", flame)
-	info_row.add_child(_candle)
-
-	var bottom_wrap := MarginContainer.new()
-	bottom_wrap.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
-	bottom_wrap.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	bottom_wrap.add_theme_constant_override("margin_left", 12)
-	bottom_wrap.add_theme_constant_override("margin_right", 12)
-	bottom_wrap.add_theme_constant_override("margin_bottom", 12)
-	bottom_wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	hud.add_child(bottom_wrap)
-
-	var bottom_panel := _hud_panel()
-	bottom_wrap.add_child(bottom_panel)
-	_table = VBoxContainer.new()
-	_table.add_theme_constant_override("separation", 6)
-	bottom_panel.add_child(_table)
-
-	_discard_note = _hud_label("Сброс пуст — первая карта любая")
-	_table.add_child(_discard_note)
-	_discard_row = HBoxContainer.new()
-	_table.add_child(_discard_row)
-
-	_table.add_child(_section("Рука"))
-	_hand_row = _card_row(_table)
-	_ensure_order_row()
-	var deck_header := HBoxContainer.new()
-	deck_header.add_theme_constant_override("separation", 8)
-	_table.add_child(deck_header)
-	_deck_label = _section("Колода: 0")
-	deck_header.add_child(_deck_label)
-	_draw_button = Button.new()
-	_draw_button.text = "Взять верхнюю"
-	_draw_button.disabled = true
+	_join_button.pressed.connect(_on_join)
+	_bot_button.pressed.connect(_on_bot)
 	_draw_button.pressed.connect(_on_draw)
-	deck_header.add_child(_draw_button)
-
-# Built on demand as well as in _build_ui: a script hot-reloaded into a running game never reruns _build_ui.
-func _ensure_order_row() -> void:
-	if is_instance_valid(_order_row):
-		return
-	if not is_instance_valid(_table) or not is_instance_valid(_hand_row):
-		return
-	var scroll := _hand_row.get_parent()
-	_order_row = HBoxContainer.new()
-	_order_row.add_theme_constant_override("separation", 6)
-	_order_row.visible = false
-	_table.add_child(_order_row)
-	_table.move_child(_order_row, scroll.get_index() + 1)
-	_order_row.add_child(_section("Дама: выберите цвет следующей карты"))
 	for color in ["yellow", "green", "blue", "red"]:
-		var pick := Button.new()
-		pick.text = _color_label(color)
-		pick.custom_minimum_size = Vector2(96, 36)
+		var pick: Button = _order_row.get_node(color.capitalize())
 		var ink := _ink(color)
 		pick.add_theme_color_override("font_color", ink)
 		pick.add_theme_color_override("font_hover_color", ink)
@@ -225,14 +111,10 @@ func _ensure_order_row() -> void:
 		pick.add_theme_stylebox_override("hover", _card_style(color, true))
 		pick.add_theme_stylebox_override("pressed", _card_style(color, true))
 		pick.pressed.connect(_on_order.bind(color))
-		_order_row.add_child(pick)
-	var cancel := Button.new()
-	cancel.text = "Отмена"
+	var cancel: Button = _order_row.get_node("Cancel")
 	cancel.pressed.connect(_hide_order)
-	_order_row.add_child(cancel)
 
-func _hud_panel() -> PanelContainer:
-	var panel := PanelContainer.new()
+func _style_panel(panel: PanelContainer) -> void:
 	var box := StyleBoxFlat.new()
 	box.bg_color = Color(0.04, 0.05, 0.07, 0.78)
 	box.set_corner_radius_all(10)
@@ -241,29 +123,42 @@ func _hud_panel() -> PanelContainer:
 	box.content_margin_top = 10
 	box.content_margin_bottom = 10
 	panel.add_theme_stylebox_override("panel", box)
-	return panel
 
-func _hud_label(text: String) -> Label:
-	var label := Label.new()
-	label.text = text
+func _style_label(label: Label) -> void:
 	label.add_theme_color_override("font_color", Color(0.95, 0.95, 0.97))
 	label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.85))
 	label.add_theme_constant_override("outline_size", 4)
-	return label
 
-func _section(title: String) -> Label:
-	return _hud_label(title)
-
-func _card_row(parent: Node) -> HBoxContainer:
-	var scroll := ScrollContainer.new()
-	scroll.custom_minimum_size = Vector2(0, 88)
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
-	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	parent.add_child(scroll)
+func _add_color_legend() -> void:
+	var top: VBoxContainer = $Hud/TopWrap/TopPanel/Top
+	if top.get_node_or_null("ColorLegend") != null:
+		return
 	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 6)
-	scroll.add_child(row)
-	return row
+	row.name = "ColorLegend"
+	row.add_theme_constant_override("separation", 8)
+	top.add_child(row)
+	var meanings := [
+		["red", "быстрее"],
+		["green", "лечит"],
+		["yellow", "щит"],
+		["blue", "волна"],
+	]
+	for item in meanings:
+		var color: String = item[0]
+		var chip := PanelContainer.new()
+		var box := StyleBoxFlat.new()
+		box.bg_color = _CARD_COLORS.get(color, Color.GRAY)
+		box.set_corner_radius_all(6)
+		box.content_margin_left = 8
+		box.content_margin_right = 8
+		box.content_margin_top = 3
+		box.content_margin_bottom = 3
+		chip.add_theme_stylebox_override("panel", box)
+		var label := Label.new()
+		label.text = "%s — %s" % [_color_label(color), item[1]]
+		label.add_theme_color_override("font_color", _ink(color))
+		chip.add_child(label)
+		row.add_child(chip)
 
 func _on_join() -> void:
 	_start_match(false)

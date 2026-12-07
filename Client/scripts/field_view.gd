@@ -19,6 +19,7 @@ var _camera: Camera3D
 var _ground: MeshInstance3D
 var _wall_left: MeshInstance3D
 var _wall_right: MeshInstance3D
+var _gate_root: Node3D
 var _unit_root: Node3D
 var _meshes := {} # id -> MeshInstance3D
 var _paths := {} # id -> MeshInstance3D
@@ -31,11 +32,13 @@ const _COLORS := {
 	"red": Color(0.86, 0.24, 0.22),
 }
 
-const _FLOOR := Color(0.18, 0.2, 0.23)
-const _WALL := Color(0.88, 0.88, 0.9)
-# Steeper than 45° so the field reads as a table, not a ground-level corridor.
-const _PITCH_DEG := -62.0
-const _YAW_DEG := 45.0
+const _FLOOR := Color(0.16, 0.18, 0.2)
+const _WALL := Color(0.9, 0.9, 0.92)
+const _GATE := Color(0.72, 0.74, 0.78)
+# Straight down. Length runs left to right, the three gates sit on horizontal lines.
+const _PITCH_DEG := -90.0
+const _YAW_DEG := 0.0
+const _TOKEN_R := 0.22
 
 func _ready() -> void:
 	stretch = true
@@ -96,6 +99,7 @@ func show_units(next_units: Array, removed: Array, speed: float) -> void:
 			unit["destY"] = float(server["destY"])
 			unit["player"] = int(server.get("player", unit["player"]))
 			unit["color"] = str(server.get("color", unit["color"]))
+			unit["hits"] = int(server.get("hits", unit.get("hits", 1)))
 			if server.has("radius"):
 				unit["radius"] = float(server["radius"])
 			_paint_mesh(id, unit)
@@ -122,6 +126,7 @@ func show_units(next_units: Array, removed: Array, speed: float) -> void:
 			"destY": float(server["destY"]),
 			"player": int(server.get("player", 1)),
 			"color": str(server.get("color", "")),
+			"hits": int(server.get("hits", 1)),
 			"radius": float(server.get("radius", _radius)),
 			"dying": false,
 		}
@@ -189,6 +194,8 @@ func _build_world() -> void:
 	_world.add_child(_wall_left)
 	_wall_right = MeshInstance3D.new()
 	_world.add_child(_wall_right)
+	_gate_root = Node3D.new()
+	_world.add_child(_gate_root)
 	_unit_root = Node3D.new()
 	_world.add_child(_unit_root)
 
@@ -218,6 +225,33 @@ func _rebuild_field() -> void:
 	_wall_right.mesh = wall_mesh.duplicate()
 	_wall_right.material_override = wall_mat
 	_wall_right.position = Vector3(_max_x, wall_h * 0.5, cz)
+	_rebuild_gates()
+
+func _rebuild_gates() -> void:
+	if _gate_root == null:
+		return
+	for child in _gate_root.get_children():
+		child.queue_free()
+	for gate_y in [-2.0, 0.0, 2.0]:
+		var line := MeshInstance3D.new()
+		var strip := BoxMesh.new()
+		strip.size = Vector3(maxf(_max_x - _min_x, 0.01), 0.01, 0.03)
+		line.mesh = strip
+		var line_mat := _mat(Color(_GATE.r, _GATE.g, _GATE.b, 0.45))
+		line_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		line.material_override = line_mat
+		line.position = Vector3((_min_x + _max_x) * 0.5, 0.01, -gate_y)
+		_gate_root.add_child(line)
+		for gate_x in [_min_x, _max_x]:
+			var pad := MeshInstance3D.new()
+			var puck := CylinderMesh.new()
+			puck.top_radius = 0.16
+			puck.bottom_radius = 0.16
+			puck.height = 0.04
+			pad.mesh = puck
+			pad.material_override = _mat(_GATE)
+			pad.position = Vector3(gate_x, 0.03, -gate_y)
+			_gate_root.add_child(pad)
 
 func _fit_camera() -> void:
 	if _camera == null:
@@ -226,25 +260,25 @@ func _fit_camera() -> void:
 	var cz := -(_min_y + _max_y) * 0.5
 	var width := maxf(_max_x - _min_x, 0.01)
 	var depth := maxf(_max_y - _min_y, 0.01)
-	# Frame from lane depth so a shorter field looks shorter instead of filling the view.
-	# Only widen if length would otherwise clip at the current pitch/yaw.
-	var half := maxf(depth * 2.6, (width + depth) * 0.35)
-	_camera.size = maxf(half, 1.0)
-	var dist := maxf(half * 2.8, 10.0)
-	var target := Vector3(cx, 0.0, cz)
-	# Camera looks down local -Z, so sit on +Z of its basis and aim at the field.
+	var aspect := 1.6
+	if size.x > 1.0 and size.y > 1.0:
+		aspect = size.x / size.y
+	var pad := 1.25
+	# Ortho size is the full vertical span. Fit both axes so the rectangle stays straight.
+	var size_for_depth := depth * pad
+	var size_for_width := width * pad / maxf(aspect, 0.01)
+	_camera.size = maxf(size_for_depth, size_for_width)
 	_camera.rotation_degrees = Vector3(_PITCH_DEG, _YAW_DEG, 0.0)
-	_camera.global_position = target + _camera.global_transform.basis.z * dist
+	_camera.global_position = Vector3(cx, 30.0, cz)
 
 func _ensure_mesh(id: String, unit: Dictionary) -> void:
 	if _meshes.has(id) and is_instance_valid(_meshes[id]):
 		_paint_mesh(id, unit)
 		_place_mesh(id, unit)
 		return
-	var mesh_inst := MeshInstance3D.new()
-	mesh_inst.mesh = CapsuleMesh.new()
-	_unit_root.add_child(mesh_inst)
-	_meshes[id] = mesh_inst
+	var root := Node3D.new()
+	_unit_root.add_child(root)
+	_meshes[id] = root
 	var path := MeshInstance3D.new()
 	path.mesh = BoxMesh.new()
 	_unit_root.add_child(path)
@@ -253,54 +287,124 @@ func _ensure_mesh(id: String, unit: Dictionary) -> void:
 	_place_mesh(id, unit)
 
 func _paint_mesh(id: String, unit: Dictionary) -> void:
-	var mesh_inst: MeshInstance3D = _meshes.get(id)
-	if mesh_inst == null or not is_instance_valid(mesh_inst):
+	if not is_instance_valid(_meshes.get(id)):
 		return
-	var radius := maxf(float(unit.get("radius", _radius)), 0.01)
-	var height := radius * 6.0
-	var capsule := mesh_inst.mesh as CapsuleMesh
-	if capsule == null:
-		capsule = CapsuleMesh.new()
-		mesh_inst.mesh = capsule
-	capsule.radius = radius
-	capsule.height = height
-	var color: Color = _COLORS.get(str(unit["color"]), Color.WHITE)
-	var mat := _mat(color)
-	if int(unit["player"]) == 2:
-		mat.metallic = 0.35
-		mat.roughness = 0.35
-		mat.emission_enabled = true
-		mat.emission = color.darkened(0.35)
-		mat.emission_energy_multiplier = 0.35
-	mesh_inst.material_override = mat
+	var root: Node3D = _meshes[id]
+	var color_name := str(unit.get("color", ""))
+	var hits := maxi(int(unit.get("hits", 1)), 1)
+	var player := int(unit.get("player", 1))
+	var look := "%s:%d:%d" % [color_name, hits, player]
+	if str(root.get_meta("look", "")) != look:
+		root.set_meta("look", look)
+		for child in root.get_children():
+			child.queue_free()
+		_build_token(root, color_name, hits, player)
 	var path: MeshInstance3D = _paths.get(id)
 	if path != null and is_instance_valid(path):
-		var path_mat := _mat(Color(color.r, color.g, color.b, 0.35))
+		var color: Color = _COLORS.get(color_name, Color.WHITE)
+		var path_mat := _mat(Color(color.r, color.g, color.b, 0.45))
 		path_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		path_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 		path.material_override = path_mat
 
+func _build_token(root: Node3D, color_name: String, hits: int, player: int) -> void:
+	var color: Color = _COLORS.get(color_name, Color.WHITE)
+	if player == 2:
+		var rim := _puck(_TOKEN_R + 0.06, 0.03, Color(0.05, 0.05, 0.06))
+		rim.position.y = 0.02
+		root.add_child(rim)
+	var body := _puck(_TOKEN_R, 0.06, color)
+	body.position.y = 0.05
+	root.add_child(body)
+	_add_trait_mark(root, color_name, color)
+	if hits > 1:
+		var shown := mini(hits, 3)
+		for pip in shown:
+			var dot := _puck(0.045, 0.02, Color(0.98, 0.98, 0.96))
+			var span := 0.1 * float(shown - 1)
+			dot.position = Vector3(-span * 0.5 + float(pip) * 0.1, 0.1, 0.0)
+			root.add_child(dot)
+
+func _add_trait_mark(root: Node3D, color_name: String, color: Color) -> void:
+	var ink := Color(0.98, 0.97, 0.93)
+	if color_name == "yellow":
+		ink = Color(0.25, 0.18, 0.05)
+	match color_name:
+		"red":
+			var cone := MeshInstance3D.new()
+			var mesh := CylinderMesh.new()
+			mesh.top_radius = 0.0
+			mesh.bottom_radius = 0.07
+			mesh.height = 0.18
+			cone.mesh = mesh
+			# look_at aims -Z at the destination, so the tip points that way.
+			cone.rotation_degrees = Vector3(-90, 0, 0)
+			cone.position = Vector3(0, 0.1, -0.02)
+			cone.material_override = _flat(ink)
+			root.add_child(cone)
+		"green":
+			root.add_child(_bar(Vector3(0.34, 0.025, 0.07), ink))
+			root.add_child(_bar(Vector3(0.07, 0.025, 0.34), ink))
+		"yellow":
+			var ring := _puck(_TOKEN_R + 0.08, 0.025, color.lightened(0.35))
+			ring.position.y = 0.03
+			root.add_child(ring)
+			root.move_child(ring, 0)
+		"blue":
+			for step in 3:
+				var bead := _puck(0.05, 0.03, ink)
+				var along := float(step - 1) * 0.1
+				bead.position = Vector3(sin(along * 8.0) * 0.08, 0.1, along)
+				root.add_child(bead)
+
+func _puck(radius: float, height: float, color: Color) -> MeshInstance3D:
+	var node := MeshInstance3D.new()
+	var mesh := CylinderMesh.new()
+	mesh.top_radius = radius
+	mesh.bottom_radius = radius
+	mesh.height = height
+	node.mesh = mesh
+	node.material_override = _flat(color)
+	return node
+
+func _bar(extent: Vector3, color: Color) -> MeshInstance3D:
+	var node := MeshInstance3D.new()
+	var mesh := BoxMesh.new()
+	mesh.size = extent
+	node.mesh = mesh
+	node.position.y = 0.1
+	node.material_override = _flat(color)
+	return node
+
+func _flat(color: Color) -> StandardMaterial3D:
+	var mat := _mat(color)
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	return mat
+
 func _place_mesh(id: String, unit: Dictionary) -> void:
-	var mesh_inst: MeshInstance3D = _meshes.get(id)
-	if mesh_inst == null or not is_instance_valid(mesh_inst):
+	if not is_instance_valid(_meshes.get(id)):
 		return
-	var radius := maxf(float(unit.get("radius", _radius)), 0.01)
-	var height := radius * 6.0
+	var root: Node3D = _meshes[id]
 	var x := float(unit["x"])
 	var z := -float(unit["y"])
-	mesh_inst.position = Vector3(x, height * 0.5, z)
+	root.position = Vector3(x, 0.0, z)
+	var dest := Vector3(float(unit["destX"]), 0.0, -float(unit["destY"]))
+	if dest.distance_to(root.position) > 0.001:
+		root.look_at(dest, Vector3.UP)
 	var path: MeshInstance3D = _paths.get(id)
 	if path == null or not is_instance_valid(path):
 		return
-	var dest := Vector3(float(unit["destX"]), radius * 0.5, -float(unit["destY"]))
-	var from := Vector3(x, radius * 0.5, z)
+	var from := Vector3(x, 0.02, z)
 	var delta := dest - from
+	delta.y = 0.0
 	var length := delta.length()
 	var box := path.mesh as BoxMesh
 	if box == null:
 		box = BoxMesh.new()
 		path.mesh = box
-	box.size = Vector3(maxf(radius * 0.35, 0.01), maxf(radius * 0.35, 0.01), maxf(length, 0.001))
+	box.size = Vector3(0.035, 0.02, maxf(length, 0.001))
 	path.position = from.lerp(dest, 0.5)
+	path.position.y = 0.02
 	if length > 0.0001:
 		path.look_at(dest, Vector3.UP)
 
@@ -353,10 +457,10 @@ func _step_clouds(delta: float) -> void:
 		cloud["age"] = float(cloud["age"]) + delta
 		var age := float(cloud["age"])
 		var life := float(cloud["life"])
-		var root: Node3D = cloud["root"]
-		if not is_instance_valid(root):
+		if not is_instance_valid(cloud["root"]):
 			_clouds.remove_at(i)
 			continue
+		var root: Node3D = cloud["root"]
 		var swell := lerpf(0.82, 1.08, clampf(age / 0.16, 0.0, 1.0))
 		var boil := 1.0 + sin(age * 26.0) * 0.05
 		root.scale = Vector3.ONE * swell * boil
@@ -382,7 +486,7 @@ func _drop_unit(id: String) -> void:
 		_free_node(_paths[id])
 		_paths.erase(id)
 
-func _free_node(node: Node) -> void:
+func _free_node(node: Variant) -> void:
 	if is_instance_valid(node):
 		node.queue_free()
 

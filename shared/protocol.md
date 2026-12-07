@@ -25,7 +25,7 @@ Matchmaking is unchanged: the client sends `/app/join` and `/app/queue/ping`. Th
 }
 ```
 
-The client builds the field from these numbers. It does not keep its own copy of the width or the paces. Presentation is isometric 3D capsules; server collision stays a circle of `radius` on the 2D plane. Assign and snapshots also carry `gateY` and `waveGapMs`.
+The client builds the field from these numbers. It does not keep its own copy of the width or the paces. Presentation is a top-down field: red is faster, green heals, yellow is shielded, blue weaves. Server collision stays a circle of `radius` on the 2D plane. Assign and snapshots also carry `gateY` and `waveGapMs`.
 
 Sockets: SockJS stays on `/wsjs`. Godot connects to the raw WebSocket `/ws` and speaks STOMP. After subscribing to `/topic/room/{roomId}/{streamKey}`, the client sends `/app/sync` so a snapshot that raced the subscription is sent again.
 
