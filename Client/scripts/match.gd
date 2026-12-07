@@ -263,7 +263,7 @@ func _on_state(body: String) -> void:
 		units = []
 	if typeof(removed) != TYPE_ARRAY:
 		removed = []
-	_field.show_units(units, removed, float(state.get("speed", 0.01)))
+	_field.show_units(units, removed, float(state.get("speed", 0.01)), int(state.get("step", -1)))
 
 func _show_status(state: Dictionary) -> void:
 	var you := int(state.get("you", 1))
