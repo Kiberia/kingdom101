@@ -37,6 +37,10 @@ public class LobbyService {
     static final long PING_INTERVAL_MS = 5_000L;
     static final int MAX_MISSED_PINGS = 3;
     static final long STALE_AFTER_MS = PING_INTERVAL_MS * MAX_MISSED_PINGS;
+    /** Keep waiters eligible across one missed/late ping; ping period equals the old window. */
+    static final long ELIGIBLE_AFTER_MS = PING_INTERVAL_MS * 2;
+    static final long MATCH_SWEEP_MS = 1_000L;
+    static final long ASSIGN_DELAY_MS = 100L;
 
     private final SimpMessagingTemplate messaging;
     private final RoomService roomService;
@@ -53,12 +57,22 @@ public class LobbyService {
                 PING_INTERVAL_MS,
                 PING_INTERVAL_MS,
                 TimeUnit.MILLISECONDS);
+        scheduler.scheduleAtFixedRate(
+                this::tryMatch,
+                MATCH_SWEEP_MS,
+                MATCH_SWEEP_MS,
+                TimeUnit.MILLISECONDS);
     }
 
     public synchronized void joinQueue(String playerId, String name) {
-        boolean alreadyWaiting = StreamEx.of(waitingQueue)
-                .anyMatch(p -> p.playerId.equals(playerId));
-        if (alreadyWaiting) {
+        PlayerEntry existing = StreamEx.of(waitingQueue)
+                .filter(p -> p.playerId.equals(playerId))
+                .findFirst()
+                .orElse(null);
+        if (existing != null) {
+            // Re-join after a dropped socket: refresh the seat instead of ignoring the player.
+            existing.refresh(name);
+            tryMatch();
             return;
         }
 
@@ -123,7 +137,7 @@ public class LobbyService {
 
         List<PlayerEntry> eligible = new ArrayList<>();
         for (PlayerEntry entry : waitingQueue) {
-            if (entry.hasMissedHeartbeat(nowMs, PING_INTERVAL_MS)) {
+            if (entry.hasMissedHeartbeat(nowMs, ELIGIBLE_AFTER_MS)) {
                 continue;
             }
             eligible.add(entry);
@@ -170,19 +184,26 @@ public class LobbyService {
         putField(p1Msg);
         p1Msg.put("streamKey", room.getPlayer1SecretKey());
         p1Msg.put("vsBot", vsBot);
-        messaging.convertAndSend("/topic/room-assign/" + p1.getPlayerId(), p1Msg);
 
+        Map<String, Object> p2Msg = null;
         if (!vsBot) {
-            Map<String, Object> p2Msg = new HashMap<>();
+            p2Msg = new HashMap<>();
             p2Msg.put("roomId", roomId);
             p2Msg.put("players", playerPayload);
             putField(p2Msg);
             p2Msg.put("streamKey", room.getPlayer2SecretKey());
             p2Msg.put("vsBot", false);
-            messaging.convertAndSend("/topic/room-assign/" + p2.getPlayerId(), p2Msg);
         }
 
+        // Start the room first, then delay assign so SUBSCRIBE from /app/join is registered.
         roomService.startRoom(room);
+        Map<String, Object> assign2 = p2Msg;
+        scheduler.schedule(() -> {
+            messaging.convertAndSend("/topic/room-assign/" + p1.getPlayerId(), p1Msg);
+            if (assign2 != null) {
+                messaging.convertAndSend("/topic/room-assign/" + p2.getPlayerId(), assign2);
+            }
+        }, ASSIGN_DELAY_MS, TimeUnit.MILLISECONDS);
     }
 
     /** Field numbers from {@link FieldRules}. The client draws from these, not from its own constants. */
@@ -203,7 +224,7 @@ public class LobbyService {
 
     static final class PlayerEntry {
         final String playerId;
-        final String name;
+        private String name;
         private long joinedAtMs;
         private long lastPingAtMs;
 
@@ -217,6 +238,13 @@ public class LobbyService {
 
         void touch() {
             this.lastPingAtMs = System.currentTimeMillis();
+        }
+
+        void refresh(String name) {
+            this.name = name;
+            long now = System.currentTimeMillis();
+            this.joinedAtMs = now;
+            this.lastPingAtMs = now;
         }
 
         void setLastPingAtMs(long lastPingAtMs) {
