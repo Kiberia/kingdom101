@@ -17,7 +17,7 @@ export function getUnitMesh(rank, color, escort = false) {
 }
 
 export function prewarmAll() {
-  const ranks = ['6', '7', '8', '9', '10', 'jack', 'queen', 'king', 'ace', 'escort'];
+  const ranks = ['6', '7', '8', '9', '10', 'jack', 'queen', 'king', 'ace', 'escort', 'throne'];
   const colors = ['yellow', 'green', 'blue', 'red'];
   for (const r of ranks) {
     for (const c of colors) {

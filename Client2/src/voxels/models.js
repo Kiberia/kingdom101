@@ -201,6 +201,47 @@ function buildChampion(b) {
   b.voxel('weapon', CX + 12, 30, 34, 'coal');
 }
 
+/** Seated throne king for castle balcony — legs tucked, cape, crown, scepter. */
+function buildThrone(b) {
+  const CX = 32;
+  // Throne seat + back
+  b.box('extra', CX - 10, 4, 24, CX + 10, 8, 38, 'woodDark');
+  b.box('extra', CX - 9, 8, 24, CX + 9, 28, 28, 'wood');
+  b.box('extra', CX - 11, 8, 25, CX - 9, 22, 36, 'woodDark');
+  b.box('extra', CX + 9, 8, 25, CX + 11, 22, 36, 'woodDark');
+  b.box('extra', CX - 8, 26, 24, CX + 8, 30, 28, 'gold');
+
+  // Seated legs (forward)
+  b.box('leftLeg', CX - 7, 6, 32, CX - 3, 14, 38, 'clothDark');
+  b.box('rightLeg', CX + 3, 6, 32, CX + 7, 14, 38, 'clothDark');
+  b.box('leftLeg', CX - 7, 4, 36, CX - 3, 8, 42, 'leather');
+  b.box('rightLeg', CX + 3, 4, 36, CX + 7, 8, 42, 'leather');
+
+  // Torso sitting
+  b.box('torso', CX - 8, 14, 28, CX + 8, 30, 36, 'cloth');
+  b.box('torso', CX - 7, 16, 29, CX + 7, 28, 35, 'metal');
+  b.box('torso', CX - 9, 14, 26, CX + 9, 30, 28, 'clothDark'); // cape
+  b.box('torso', CX - 4, 20, 35, CX + 4, 26, 37, 'accent');
+
+  // Arms on rests
+  b.box('leftArm', CX - 12, 16, 30, CX - 8, 24, 35, 'cloth');
+  b.box('rightArm', CX + 8, 16, 30, CX + 12, 24, 35, 'cloth');
+  b.box('leftArm', CX - 12, 14, 32, CX - 9, 17, 35, 'skin');
+  b.box('rightArm', CX + 9, 14, 32, CX + 12, 17, 35, 'skin');
+
+  // Head + crown
+  b.box('head', CX - 5, 30, 29, CX + 5, 40, 36, 'skin');
+  face(b, 30);
+  b.box('head', CX - 6, 38, 28, CX + 6, 41, 36, 'gold');
+  b.box('extra', CX - 5, 41, 30, CX - 3, 45, 34, 'gold');
+  b.box('extra', CX - 1, 41, 30, CX + 1, 46, 34, 'plume');
+  b.box('extra', CX + 3, 41, 30, CX + 5, 45, 34, 'gold');
+
+  // Scepter
+  b.box('weapon', CX + 11, 8, 33, CX + 13, 36, 35, 'woodDark');
+  b.box('weapon', CX + 10, 34, 32, CX + 14, 38, 36, 'gold');
+}
+
 function buildEscort(b) {
   const { torsoY } = buildHumanCore(b, {
     legW: 2,
@@ -240,6 +281,7 @@ const RANK_ALIASES = {
   ace: 'champion',
   champion: 'champion',
   escort: 'escort',
+  throne: 'throne',
 };
 
 const BUILDERS = {
@@ -253,6 +295,7 @@ const BUILDERS = {
   king: buildKing,
   champion: buildChampion,
   escort: buildEscort,
+  throne: buildThrone,
 };
 
 /**
@@ -279,4 +322,5 @@ export {
   buildKing,
   buildChampion,
   buildEscort,
+  buildThrone,
 };

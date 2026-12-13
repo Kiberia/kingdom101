@@ -1,8 +1,9 @@
 import * as THREE from 'three';
 import { buildRankModel } from './models.js';
 
-// ~56 voxel tall → ~1.1 world units (readable vs lane width ~1.15)
-const WORLD_SCALE = 0.02;
+// ~56 voxel tall → ~1.9 world units (must read clearly on lane + video)
+const WORLD_SCALE = 0.034;
+const THRONE_SCALE = 0.028;
 
 const PARTS = [
   'torso',
@@ -27,12 +28,13 @@ export class UnitActor {
     this.color = color;
     this.player = player;
     this.teamSide = player === 2 ? 2 : 1;
+    this.seated = !!opts.seated;
 
     this.root = new THREE.Group();
     this.root.name = 'UnitActor';
-    this.root.scale.setScalar(WORLD_SCALE);
+    this.root.scale.setScalar(this.seated ? THRONE_SCALE : WORLD_SCALE);
 
-    const modelKey = opts.escort ? 'escort' : rank;
+    const modelKey = opts.seated ? 'throne' : opts.escort ? 'escort' : rank;
     this.model = buildRankModel(modelKey, color);
     this.root.add(this.model);
 
@@ -74,12 +76,15 @@ export class UnitActor {
   }
 
   facePlayer() {
+    if (this.seated) return;
     this.setPose();
   }
 
   setPose() {
-    this.root.rotation.set(0, 0, 0);
-    // Field remaps so everyone marches toward +Z (enemy). No yaw flip needed.
+    if (!this.seated) {
+      this.root.rotation.set(0, 0, 0);
+    }
+    // Field remaps so marchers face +Z (enemy). Balcony kings keep set yaw.
     this._resetLimbPose();
   }
 
@@ -125,6 +130,25 @@ export class UnitActor {
         if (mat.emissive) mat.emissive.setHex(0x000000);
         if ('emissiveIntensity' in mat) mat.emissiveIntensity = 0;
       }
+    }
+
+    if (this.seated) {
+      const breathe = Math.sin(this._time * 1.6) * 0.03;
+      if (this.parts.torso) {
+        this.parts.torso.rotation.x = breathe;
+        this.parts.torso.position.y = Math.sin(this._time * 1.8) * 0.12;
+      }
+      if (this.parts.head) {
+        this.parts.head.rotation.y = Math.sin(this._time * 0.7) * 0.12;
+        this.parts.head.rotation.x = breathe * 0.4;
+      }
+      if (this.parts.weapon) {
+        this.parts.weapon.rotation.z = Math.sin(this._time * 1.2) * 0.08;
+      }
+      if (this.parts.rightArm) {
+        this.parts.rightArm.rotation.x = Math.sin(this._time * 0.9) * 0.15;
+      }
+      return;
     }
 
     const speed = this._moving ? Math.max(this._speed, 1) : 0;

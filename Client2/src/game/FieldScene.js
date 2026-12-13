@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { UnitActor } from '../voxels/UnitActor.js';
 
 /**
  * Clash-of-Clans-ish voxel battlefield.
@@ -30,13 +31,13 @@ export class FieldScene {
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.05;
+    this.renderer.toneMappingExposure = 1.08;
 
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color(0x7ec8f0);
-    this.scene.fog = new THREE.Fog(0x9ad4f0, 28, 55);
+    this.scene.fog = new THREE.Fog(0x9ad4f0, 32, 60);
 
-    this.camera = new THREE.PerspectiveCamera(42, 1, 0.1, 120);
+    this.camera = new THREE.PerspectiveCamera(38, 1, 0.1, 120);
     this.clock = new THREE.Clock();
 
     this.root = new THREE.Group();
@@ -44,12 +45,15 @@ export class FieldScene {
     this.fieldRoot = new THREE.Group();
     this.unitRoot = new THREE.Group();
     this.fxRoot = new THREE.Group();
-    this.root.add(this.fieldRoot, this.unitRoot, this.fxRoot);
+    this.kingRoot = new THREE.Group();
+    this.root.add(this.fieldRoot, this.unitRoot, this.fxRoot, this.kingRoot);
 
     this._actors = new Map();
     this._removing = new Map();
     this._clouds = [];
     this._decorSpin = [];
+    /** @type {UnitActor[]} */
+    this._balconyKings = [];
 
     this._buildLights();
     this._buildSky();
@@ -65,6 +69,7 @@ export class FieldScene {
     window.removeEventListener('resize', this._onResize);
     for (const a of this._actors.values()) a.dispose?.();
     this._actors.clear();
+    this._clearBalconyKings();
     this.renderer.dispose();
   }
 
@@ -196,6 +201,7 @@ export class FieldScene {
     this._tickRemoving(dt);
     this._tickClouds(dt);
     this._tickDecor(dt);
+    for (const k of this._balconyKings) k.update(dt);
     this.renderer.render(this.scene, this.camera);
   }
 
@@ -213,20 +219,39 @@ export class FieldScene {
     return '8';
   }
 
+  /** Visual road weave — same formula for ribbons and unit placement. */
+  _roadOffset(z) {
+    return (
+      Math.sin(z * 0.42) * 0.62 +
+      Math.sin(z * 0.95 + 1.1) * 0.28 +
+      Math.sin(z * 1.7 + 0.4) * 0.12
+    );
+  }
+
   _worldPos(sx, sy) {
     // Remap so local home is near camera (negative Z).
     const depth = this.localPlayer === 1 ? sx - this.minX : this.maxX - sx;
-    const lane = sy;
+    const lane = sy + this._roadOffset(depth);
     return new THREE.Vector3(lane, 0, depth);
   }
 
   _tickActors(dt) {
     for (const actor of this._actors.values()) {
       if (actor.target) {
-        actor.root.position.lerp(actor.target, 1 - Math.exp(-10 * dt));
+        const p = actor.root.position;
+        p.lerp(actor.target, 1 - Math.exp(-10 * dt));
+        p.y = 0.02;
       }
       actor.update(dt);
     }
+  }
+
+  _clearBalconyKings() {
+    for (const k of this._balconyKings) {
+      this.kingRoot.remove(k.root);
+      k.dispose?.();
+    }
+    this._balconyKings = [];
   }
 
   _tickRemoving(dt) {
@@ -306,14 +331,13 @@ export class FieldScene {
   }
 
   _buildSky() {
-    // Soft gradient plane behind field
-    const skyGeo = new THREE.SphereGeometry(60, 24, 16);
+    const skyGeo = new THREE.SphereGeometry(80, 24, 16);
     const skyMat = new THREE.ShaderMaterial({
       side: THREE.BackSide,
       depthWrite: false,
       uniforms: {
-        topColor: { value: new THREE.Color(0x5eb8f0) },
-        botColor: { value: new THREE.Color(0xd8f0ff) },
+        topColor: { value: new THREE.Color(0x4aa8e8) },
+        botColor: { value: new THREE.Color(0xd2ecff) },
       },
       vertexShader: `
         varying vec3 vW;
@@ -329,25 +353,16 @@ export class FieldScene {
         varying vec3 vW;
         void main() {
           float h = normalize(vW).y;
-          float t = smoothstep(-0.15, 0.65, h);
+          float t = smoothstep(-0.2, 0.7, h);
           gl_FragColor = vec4(mix(botColor, topColor, t), 1.0);
         }
       `,
     });
     this.scene.add(new THREE.Mesh(skyGeo, skyMat));
-
-    // Far hills
-    const hillMat = new THREE.MeshLambertMaterial({ color: 0x4a9a38 });
-    for (let i = 0; i < 7; i++) {
-      const h = 1.2 + (i % 3) * 0.5;
-      const hill = new THREE.Mesh(new THREE.SphereGeometry(2.4 + (i % 3) * 0.4, 12, 8), hillMat);
-      hill.position.set(-10 + i * 3.4, -0.6, 18 + (i % 2) * 2);
-      hill.scale.set(1.6, h * 0.45, 1);
-      this.scene.add(hill);
-    }
   }
 
   _clearField() {
+    this._clearBalconyKings();
     while (this.fieldRoot.children.length) {
       const c = this.fieldRoot.children.pop();
       c.traverse((o) => {
@@ -366,163 +381,330 @@ export class FieldScene {
     const depth = this.maxX - this.minX;
     const width = this.maxY - this.minY;
 
-    // Grass base
-    const grass = new THREE.Mesh(
-      new THREE.BoxGeometry(width + 4, 0.35, depth + 4),
-      new THREE.MeshLambertMaterial({ color: 0x57a03c }),
-    );
-    grass.position.set(0, -0.18, depth / 2);
-    grass.receiveShadow = true;
-    this.fieldRoot.add(grass);
+    this._addGroundMass(depth, width);
+    this._addMountains(depth, width);
+    this._addWindingRoads(depth);
 
-    // Dirt edge ring
-    const dirt = new THREE.Mesh(
-      new THREE.BoxGeometry(width + 2.2, 0.22, depth + 2.2),
-      new THREE.MeshLambertMaterial({ color: 0x8a6238 }),
-    );
-    dirt.position.set(0, -0.05, depth / 2);
-    dirt.receiveShadow = true;
-    this.fieldRoot.add(dirt);
-
-    // Three sandy lanes
-    const laneMat = new THREE.MeshLambertMaterial({ color: 0xe0b86a });
-    const laneEdge = new THREE.MeshLambertMaterial({ color: 0xc49848 });
-    for (const gy of this.gateY) {
-      const lane = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.08, depth + 0.4), laneMat);
-      lane.position.set(gy, 0.02, depth / 2);
-      lane.receiveShadow = true;
-      this.fieldRoot.add(lane);
-
-      const edgeL = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.1, depth + 0.4), laneEdge);
-      edgeL.position.set(gy - 0.58, 0.03, depth / 2);
-      const edgeR = edgeL.clone();
-      edgeR.position.x = gy + 0.58;
-      this.fieldRoot.add(edgeL, edgeR);
-    }
-
-    // Purple void between lanes (CoC-ish contrast from reference mood, but original)
-    const voidMat = new THREE.MeshLambertMaterial({ color: 0x3a2a58 });
-    const voids = [
-      [-1, 0.8],
-      [1, 0.8],
-    ];
-    for (const [cx, w] of voids) {
-      const v = new THREE.Mesh(new THREE.BoxGeometry(w, 0.04, depth * 0.92), voidMat);
-      v.position.set(cx, 0.01, depth / 2);
-      this.fieldRoot.add(v);
-    }
-
-    // Trees in voids
-    this._addTrees(depth);
-
-    // Walls / castles
+    // Walls / castles with balcony kings
     this._addCastle(0, true, depth);
     this._addCastle(depth, false, depth);
 
-    // Gate arches
+    // Gate arches follow road ends
     for (const gy of this.gateY) {
-      this._addGate(gy, 0.15, true);
-      this._addGate(gy, depth - 0.15, false);
+      const x0 = gy + this._roadOffset(0.25);
+      const x1 = gy + this._roadOffset(depth - 0.25);
+      this._addGate(x0, 0.25, true);
+      this._addGate(x1, depth - 0.25, false);
     }
 
-    // Torches
+    // Torches near gates
     for (const gy of this.gateY) {
-      this._addTorch(gy - 0.75, 0.4);
-      this._addTorch(gy + 0.75, 0.4);
-      this._addTorch(gy - 0.75, depth - 0.4);
-      this._addTorch(gy + 0.75, depth - 0.4);
+      const x0 = gy + this._roadOffset(0.55);
+      const x1 = gy + this._roadOffset(depth - 0.55);
+      this._addTorch(x0 - 0.85, 0.55);
+      this._addTorch(x0 + 0.85, 0.55);
+      this._addTorch(x1 - 0.85, depth - 0.55);
+      this._addTorch(x1 + 0.85, depth - 0.55);
+    }
+
+    this._addRockScatter(depth, width);
+  }
+
+  /** Thick plateau + slopes so the yard sits in a valley, not mid-air. */
+  _addGroundMass(depth, width) {
+    const grassMat = new THREE.MeshLambertMaterial({ color: 0x4f9a3a });
+    const dirtMat = new THREE.MeshLambertMaterial({ color: 0x7a5530 });
+    const darkDirt = new THREE.MeshLambertMaterial({ color: 0x5a3a20 });
+
+    // Deep earth slab under everything
+    const crust = new THREE.Mesh(
+      new THREE.BoxGeometry(width + 22, 3.2, depth + 22),
+      darkDirt,
+    );
+    crust.position.set(0, -1.75, depth / 2);
+    crust.receiveShadow = true;
+    this.fieldRoot.add(crust);
+
+    // Valley floor grass
+    const floor = new THREE.Mesh(
+      new THREE.BoxGeometry(width + 8, 0.45, depth + 6),
+      grassMat,
+    );
+    floor.position.set(0, -0.2, depth / 2);
+    floor.receiveShadow = true;
+    floor.castShadow = true;
+    this.fieldRoot.add(floor);
+
+    // Packed earth under roads
+    const yard = new THREE.Mesh(
+      new THREE.BoxGeometry(width + 2.4, 0.16, depth + 1.4),
+      dirtMat,
+    );
+    yard.position.set(0, -0.01, depth / 2);
+    yard.receiveShadow = true;
+    this.fieldRoot.add(yard);
+
+    // Soft berms / slopes at the sides of the valley
+    const bermMat = new THREE.MeshLambertMaterial({ color: 0x5a8a38 });
+    for (const side of [-1, 1]) {
+      for (let i = 0; i < 5; i++) {
+        const berm = new THREE.Mesh(
+          new THREE.BoxGeometry(2.2 + (i % 2) * 0.6, 0.7 + i * 0.15, depth * 0.22),
+          bermMat,
+        );
+        berm.position.set(
+          side * (width * 0.5 + 2.2 + i * 0.9),
+          0.1 + i * 0.12,
+          depth * (0.15 + i * 0.18),
+        );
+        berm.rotation.z = side * -0.18;
+        berm.castShadow = true;
+        berm.receiveShadow = true;
+        this.fieldRoot.add(berm);
+      }
     }
   }
 
-  _addTrees(depth) {
-    const trunkMat = new THREE.MeshLambertMaterial({ color: 0x6a4020 });
-    const leafMat = new THREE.MeshLambertMaterial({ color: 0x2f8a32 });
-    const spots = [
-      [-2.4, 2],
-      [-2.5, 5],
-      [-2.3, 8],
-      [2.4, 3],
-      [2.5, 6.5],
-      [2.35, 9.5],
-      [-1.05, 4],
-      [1.05, 7],
+  /** Ring of rocky / grassy mountains around the valley. */
+  _addMountains(depth, width) {
+    const grass = new THREE.MeshLambertMaterial({ color: 0x3d7a2e });
+    const rock = new THREE.MeshLambertMaterial({ color: 0x6a6e78 });
+    const rockDark = new THREE.MeshLambertMaterial({ color: 0x4a4e58 });
+    const snow = new THREE.MeshLambertMaterial({ color: 0xe8f0f8 });
+    const clay = new THREE.MeshLambertMaterial({ color: 0x8a6a48 });
+
+    const peaks = [
+      { x: -11, z: depth * 0.2, h: 5.5, r: 3.2, mat: rock },
+      { x: -13, z: depth * 0.55, h: 7.2, r: 3.8, mat: rockDark, snow: true },
+      { x: -10, z: depth * 0.9, h: 4.8, r: 2.8, mat: grass },
+      { x: 11, z: depth * 0.15, h: 4.5, r: 2.6, mat: clay },
+      { x: 13, z: depth * 0.5, h: 6.8, r: 3.5, mat: rock, snow: true },
+      { x: 12, z: depth * 0.85, h: 5.2, r: 3.0, mat: grass },
+      { x: -6, z: depth + 6, h: 5.0, r: 3.4, mat: rock },
+      { x: 2, z: depth + 7, h: 6.5, r: 4.0, mat: rockDark, snow: true },
+      { x: 7, z: depth + 5.5, h: 4.2, r: 2.8, mat: grass },
+      { x: -4, z: -5, h: 3.8, r: 2.5, mat: clay },
+      { x: 5, z: -5.5, h: 4.6, r: 3.0, mat: rock },
+      { x: 0, z: -7, h: 5.5, r: 3.6, mat: grass },
     ];
-    for (const [x, z] of spots) {
-      if (z > depth - 0.8 || z < 0.8) continue;
-      const g = new THREE.Group();
-      const trunk = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.45, 0.12), trunkMat);
-      trunk.position.y = 0.22;
-      trunk.castShadow = true;
-      const leaf = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.42, 0.42), leafMat);
-      leaf.position.y = 0.55;
-      leaf.castShadow = true;
-      g.add(trunk, leaf);
-      g.position.set(x, 0, z);
-      this.fieldRoot.add(g);
+
+    for (const p of peaks) {
+      const body = new THREE.Mesh(new THREE.ConeGeometry(p.r, p.h, 5 + (Math.abs(p.x) % 3)), p.mat);
+      body.position.set(p.x, p.h * 0.35 - 0.8, p.z);
+      body.castShadow = true;
+      body.receiveShadow = true;
+      this.fieldRoot.add(body);
+      // Chunky foothill
+      const foot = new THREE.Mesh(
+        new THREE.BoxGeometry(p.r * 1.6, p.h * 0.25, p.r * 1.4),
+        grass,
+      );
+      foot.position.set(p.x + 0.4, 0.1, p.z);
+      foot.rotation.y = p.x * 0.1;
+      foot.castShadow = true;
+      this.fieldRoot.add(foot);
+      if (p.snow) {
+        const cap = new THREE.Mesh(new THREE.ConeGeometry(p.r * 0.35, p.h * 0.22, 5), snow);
+        cap.position.set(p.x, p.h * 0.35 - 0.8 + p.h * 0.38, p.z);
+        this.fieldRoot.add(cap);
+      }
     }
+  }
+
+  /** Three winding sandy roads (not straight boxes). */
+  _addWindingRoads(depth) {
+    const sand = new THREE.MeshLambertMaterial({ color: 0xe8c078 });
+    const edge = new THREE.MeshLambertMaterial({ color: 0xc49848 });
+    const grit = new THREE.MeshLambertMaterial({ color: 0xd4a85a });
+
+    for (let li = 0; li < this.gateY.length; li++) {
+      const gy = this.gateY[li];
+      const points = [];
+      const segs = 32;
+      for (let i = 0; i <= segs; i++) {
+        const t = i / segs;
+        const z = t * depth;
+        // Keep centerline in sync with unit _worldPos weave; vary radius only
+        const x = gy + this._roadOffset(z);
+        points.push(new THREE.Vector3(x, 0.07, z));
+      }
+      const curve = new THREE.CatmullRomCurve3(points);
+
+      // Variable-width look: overlapping tubes with slight radius changes
+      const radii = [0.52, 0.64, 0.48];
+      for (let r = 0; r < radii.length; r++) {
+        const mat = r === 1 ? edge : r === 2 ? grit : sand;
+        const tube = new THREE.Mesh(
+          new THREE.TubeGeometry(curve, segs * 2, radii[r], 7, false),
+          mat,
+        );
+        tube.position.y = r === 1 ? -0.025 : 0;
+        tube.receiveShadow = true;
+        this.fieldRoot.add(tube);
+      }
+
+      // Shoulder stones / worn patches along the bend
+      for (let i = 2; i < segs; i += 2) {
+        const p = curve.getPoint(i / segs);
+        const tangent = curve.getTangent(i / segs);
+        const side = new THREE.Vector3(-tangent.z, 0, tangent.x).normalize();
+        const patch = new THREE.Mesh(
+          new THREE.BoxGeometry(0.45 + (i % 3) * 0.2, 0.06, 0.55 + (i % 2) * 0.2),
+          i % 2 === 0 ? grit : sand,
+        );
+        const s = ((i % 2) * 2 - 1) * (0.7 + (i % 3) * 0.08);
+        patch.position.set(p.x + side.x * s, 0.05, p.z + side.z * s);
+        patch.rotation.y = Math.atan2(tangent.x, tangent.z) + (i % 2) * 0.4;
+        patch.receiveShadow = true;
+        this.fieldRoot.add(patch);
+      }
+    }
+  }
+
+  _addRockScatter(depth, width) {
+    const rock = new THREE.MeshLambertMaterial({ color: 0x7a7e88 });
+    const moss = new THREE.MeshLambertMaterial({ color: 0x5a7a40 });
+    const spots = [
+      [-3.4, 2.5],
+      [-3.6, 7],
+      [-3.2, 10],
+      [3.5, 3],
+      [3.3, 6.5],
+      [3.6, 9.2],
+      [-2.8, 4.2],
+      [2.9, 8.1],
+    ];
+    for (let i = 0; i < spots.length; i++) {
+      const [x, z] = spots[i];
+      if (z < 1 || z > depth - 1) continue;
+      const s = 0.25 + (i % 3) * 0.12;
+      const boulder = new THREE.Mesh(
+        new THREE.BoxGeometry(s, s * 0.7, s * 0.9),
+        i % 2 === 0 ? rock : moss,
+      );
+      boulder.position.set(x + this._roadOffset(z) * 0.15, s * 0.25, z);
+      boulder.rotation.set(0.1, i * 0.7, 0.05);
+      boulder.castShadow = true;
+      this.fieldRoot.add(boulder);
+    }
+    void width;
   }
 
   _addCastle(z, isHome, depth) {
+    void depth;
     const stone = new THREE.MeshLambertMaterial({
-      color: isHome ? 0xd8c8a0 : 0x8a94a8,
+      color: isHome ? 0xdcc8a0 : 0x8a94a8,
     });
     const dark = new THREE.MeshLambertMaterial({
       color: isHome ? 0xb8a070 : 0x6a7488,
     });
     const roof = new THREE.MeshLambertMaterial({
-      color: isHome ? 0xc45a28 : 0x4a58a0,
+      color: isHome ? 0xc45a28 : 0x3a58b0,
     });
+    const wood = new THREE.MeshLambertMaterial({ color: 0x6a4520 });
 
-    const wall = new THREE.Mesh(new THREE.BoxGeometry(7.2, 1.1, 0.55), stone);
-    wall.position.set(0, 0.55, z);
+    const behind = isHome ? -1 : 1;
+
+    // Main curtain wall — taller
+    const wall = new THREE.Mesh(new THREE.BoxGeometry(7.6, 1.55, 0.7), stone);
+    wall.position.set(0, 0.78, z);
     wall.castShadow = true;
     wall.receiveShadow = true;
     this.fieldRoot.add(wall);
 
+    // Gate openings follow winding road ends at this wall
+    const wallRoadZ = isHome ? 0.2 : this.maxX - this.minX - 0.2;
+    for (const gy of this.gateY) {
+      const arch = new THREE.Mesh(
+        new THREE.BoxGeometry(0.95, 0.95, 0.4),
+        new THREE.MeshLambertMaterial({ color: 0x1a1410 }),
+      );
+      arch.position.set(gy + this._roadOffset(wallRoadZ), 0.48, z + behind * -0.15);
+      this.fieldRoot.add(arch);
+    }
+
     // Battlements
     for (let i = -3; i <= 3; i++) {
-      const merlon = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.35, 0.55), dark);
-      merlon.position.set(i * 1.05, 1.25, z);
+      const merlon = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.4, 0.7), dark);
+      merlon.position.set(i * 1.1, 1.75, z);
       merlon.castShadow = true;
       this.fieldRoot.add(merlon);
     }
 
-    // Towers
-    for (const tx of [-3.4, 3.4]) {
-      const tower = new THREE.Mesh(new THREE.BoxGeometry(0.9, 1.8, 0.9), stone);
-      tower.position.set(tx, 0.9, z + (isHome ? -0.2 : 0.2));
+    // Corner towers
+    for (const tx of [-3.6, 3.6]) {
+      const tower = new THREE.Mesh(new THREE.BoxGeometry(1.15, 2.6, 1.15), stone);
+      tower.position.set(tx, 1.3, z + behind * 0.25);
       tower.castShadow = true;
       this.fieldRoot.add(tower);
-      const cap = new THREE.Mesh(new THREE.ConeGeometry(0.65, 0.7, 4), roof);
-      cap.position.set(tx, 2.05, z + (isHome ? -0.2 : 0.2));
+      const cap = new THREE.Mesh(new THREE.ConeGeometry(0.85, 0.85, 4), roof);
+      cap.position.set(tx, 2.95, z + behind * 0.25);
       cap.rotation.y = Math.PI / 4;
       cap.castShadow = true;
       this.fieldRoot.add(cap);
     }
 
-    // Keep behind wall
-    const keepZ = isHome ? z - 1.1 : z + 1.1;
-    const keep = new THREE.Mesh(new THREE.BoxGeometry(2.2, 1.6, 1.4), stone);
-    keep.position.set(0, 0.8, keepZ);
+    // Keep + balcony platform facing the field
+    const keepZ = z + behind * 1.35;
+    const keep = new THREE.Mesh(new THREE.BoxGeometry(3.2, 2.4, 1.8), stone);
+    keep.position.set(0, 1.2, keepZ);
     keep.castShadow = true;
     this.fieldRoot.add(keep);
-    const keepRoof = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.25, 1.6), roof);
-    keepRoof.position.set(0, 1.7, keepZ);
+
+    const keepRoof = new THREE.Mesh(new THREE.BoxGeometry(3.5, 0.3, 2.0), roof);
+    keepRoof.position.set(0, 2.5, keepZ);
     this.fieldRoot.add(keepRoof);
+
+    // Balcony deck toward the battlefield
+    const balconyZ = z + behind * 0.55;
+    const balcony = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.18, 1.1), wood);
+    balcony.position.set(0, 1.85, balconyZ);
+    balcony.castShadow = true;
+    balcony.receiveShadow = true;
+    this.fieldRoot.add(balcony);
+
+    // Balcony rail
+    const rail = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.35, 0.12), dark);
+    rail.position.set(0, 2.1, balconyZ + behind * -0.45);
+    this.fieldRoot.add(rail);
+    for (const rx of [-1.0, 0, 1.0]) {
+      const post = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.4, 0.1), wood);
+      post.position.set(rx, 2.05, balconyZ + behind * -0.45);
+      this.fieldRoot.add(post);
+    }
+
+    // Canopy over balcony
+    const canopy = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.12, 1.3), roof);
+    canopy.position.set(0, 2.85, balconyZ);
+    this.fieldRoot.add(canopy);
 
     // Banner
     const bannerMat = new THREE.MeshLambertMaterial({
       color: isHome ? 0xd6453a : 0x3a6fd6,
     });
     const pole = new THREE.Mesh(
-      new THREE.BoxGeometry(0.08, 1.4, 0.08),
+      new THREE.BoxGeometry(0.1, 1.8, 0.1),
       new THREE.MeshLambertMaterial({ color: 0x6a4a28 }),
     );
-    pole.position.set(isHome ? -1.2 : 1.2, 1.5, keepZ);
-    const flag = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.45, 0.05), bannerMat);
-    flag.position.set(isHome ? -0.85 : 0.85, 1.95, keepZ);
+    pole.position.set(isHome ? -1.5 : 1.5, 2.2, keepZ);
+    const flag = new THREE.Mesh(new THREE.BoxGeometry(0.85, 0.55, 0.06), bannerMat);
+    flag.position.set(isHome ? -1.05 : 1.05, 2.85, keepZ);
     this.fieldRoot.add(pole, flag);
-    this._decorSpin.push({ rot: flag.rotation, speed: isHome ? 0.4 : -0.35 });
+    this._decorSpin.push({ rot: flag.rotation, speed: isHome ? 0.45 : -0.4 });
+
+    // King on balcony — faces the field
+    this._placeBalconyKing(isHome, balconyZ, 1.93);
+  }
+
+  _placeBalconyKing(isHome, balconyZ, seatY) {
+    const color = isHome ? 'red' : 'blue';
+    const king = new UnitActor('throne', color, isHome ? 1 : 2, { seated: true });
+    king.setMoving(false);
+    king.root.position.set(0, seatY, balconyZ);
+    // Face the battlefield center
+    king.root.rotation.y = isHome ? 0 : Math.PI;
+    this.kingRoot.add(king.root);
+    this._balconyKings.push(king);
   }
 
   _addGate(y, z, isHome) {
@@ -563,10 +745,10 @@ export class FieldScene {
 
   _fitCamera() {
     const depth = this.maxX - this.minX;
-    const midZ = depth * 0.38;
-    // Slightly closer/lower so voxel soldiers read clearly on the lanes
-    this.camera.position.set(0, 7.8, -3.6);
-    this.camera.lookAt(0, 0.35, midZ + 0.6);
+    const midZ = depth * 0.42;
+    // Low orbit: valley + mountains + balcony + midfield units
+    this.camera.position.set(0.8, 6.8, -5.8);
+    this.camera.lookAt(0, 1.35, midZ * 0.5);
     if (this.sun) {
       this.sun.target.position.set(0, 0, midZ);
       this.scene.add(this.sun.target);
