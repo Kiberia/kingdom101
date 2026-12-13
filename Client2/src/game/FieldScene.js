@@ -477,18 +477,24 @@ export class FieldScene {
 
     // Near cliff under the camera — thick earth lip so the yard is not a paper slab
     const nearCliff = new THREE.Mesh(
-      new THREE.BoxGeometry(width + 12, 2.8, 3.2),
+      new THREE.BoxGeometry(width + 14, 4.2, 5.5),
       midDirt,
     );
-    nearCliff.position.set(0, -1.5, -1.6);
+    nearCliff.position.set(0, -2.2, -2.8);
     nearCliff.castShadow = true;
     nearCliff.receiveShadow = true;
     this.fieldRoot.add(nearCliff);
+    const nearRock = new THREE.Mesh(
+      new THREE.BoxGeometry(width + 16, 3.5, 4.0),
+      deepRock,
+    );
+    nearRock.position.set(0, -4.0, -4.0);
+    this.fieldRoot.add(nearRock);
     const nearGrass = new THREE.Mesh(
-      new THREE.BoxGeometry(width + 10, 0.35, 2.4),
+      new THREE.BoxGeometry(width + 12, 0.4, 3.5),
       topGrass,
     );
-    nearGrass.position.set(0, -0.05, -1.2);
+    nearGrass.position.set(0, -0.05, -2.0);
     this.fieldRoot.add(nearGrass);
   }
 
@@ -672,23 +678,31 @@ export class FieldScene {
 
     // Home: balcony on CAMERA side of the wall so the king is unmistakable.
     // Enemy: balcony on field side (faces the player).
-    const balconyZ = isHome ? z + toRear * 0.85 : z + toField * 0.65;
-    const balconyY = 1.85;
-    const balcony = new THREE.Mesh(new THREE.BoxGeometry(2.8, 0.22, 1.35), wood);
+    const balconyZ = isHome ? z + toRear * 1.15 : z + toField * 0.7;
+    const balconyY = 2.05;
+    const balcony = new THREE.Mesh(new THREE.BoxGeometry(3.0, 0.24, 1.6), wood);
     balcony.position.set(0, balconyY, balconyZ);
     balcony.castShadow = true;
     balcony.receiveShadow = true;
     this.fieldRoot.add(balcony);
 
+    // Gold dais under the throne — reads even if the figure is small
+    const dais = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.55, 0.65, 0.18, 8),
+      new THREE.MeshLambertMaterial({ color: 0xe8c040 }),
+    );
+    dais.position.set(0, balconyY + 0.2, balconyZ);
+    this.fieldRoot.add(dais);
+
     // Rail toward the battlefield
-    const rail = new THREE.Mesh(new THREE.BoxGeometry(2.8, 0.3, 0.12), dark);
-    rail.position.set(0, balconyY + 0.28, balconyZ + toField * 0.55);
+    const rail = new THREE.Mesh(new THREE.BoxGeometry(3.0, 0.3, 0.12), dark);
+    rail.position.set(0, balconyY + 0.28, balconyZ + toField * 0.7);
     this.fieldRoot.add(rail);
 
-    // Open canopy posts only — no roof slab hiding the king
-    for (const rx of [-1.15, 1.15]) {
-      const post = new THREE.Mesh(new THREE.BoxGeometry(0.12, 1.1, 0.12), wood);
-      post.position.set(rx, balconyY + 0.7, balconyZ);
+    // Open posts only — no roof slab hiding the king
+    for (const rx of [-1.25, 1.25]) {
+      const post = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.9, 0.12), wood);
+      post.position.set(rx, balconyY + 0.55, balconyZ);
       this.fieldRoot.add(post);
     }
 
@@ -706,18 +720,17 @@ export class FieldScene {
     this.fieldRoot.add(pole, flag);
     this._decorSpin.push({ rot: flag.rotation, speed: isHome ? 0.45 : -0.4 });
 
-    this._placeBalconyKing(isHome, balconyZ, balconyY + 0.12);
+    this._placeBalconyKing(isHome, balconyZ, balconyY + 0.28);
   }
 
   _placeBalconyKing(isHome, balconyZ, seatY) {
     const color = isHome ? 'red' : 'blue';
     try {
-      // Seated throne for both; home faces the camera so the crown reads immediately
       const king = new UnitActor('throne', color, isHome ? 1 : 2, { seated: true });
       king.setMoving(false);
-      king.root.scale.setScalar(isHome ? 0.07 : 0.055);
-      king.root.position.set(isHome ? 0.15 : 0, seatY, balconyZ);
-      // Home: face camera (−Z). Enemy: face the yard (−Z from their wall = toward us).
+      king.root.scale.setScalar(isHome ? 0.08 : 0.06);
+      king.root.position.set(0, seatY, balconyZ);
+      // Face the camera (−Z) so crown/face read in the match view
       king.root.rotation.y = Math.PI;
       this.kingRoot.add(king.root);
       this._balconyKings.push(king);

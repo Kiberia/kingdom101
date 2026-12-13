@@ -15,7 +15,7 @@ export const PART_NAMES = [
   'extra',
 ];
 
-/** World-space rotation pivots for each animated part. */
+/** Grid-space rotation pivots (voxel coords). Feet center is (32, 0, 32). */
 export const PART_PIVOTS = {
   torso: new THREE.Vector3(32, 28, 32),
   head: new THREE.Vector3(32, 44, 32),
@@ -26,6 +26,9 @@ export const PART_PIVOTS = {
   weapon: new THREE.Vector3(40, 30, 36),
   extra: new THREE.Vector3(32, 50, 32),
 };
+
+/** Shift so model origin = feet at ground center (not grid corner). */
+export const MODEL_ORIGIN = new THREE.Vector3(32, 0, 32);
 
 const _matrix = new THREE.Matrix4();
 const _box = new THREE.BoxGeometry(1, 1, 1);
@@ -92,7 +95,9 @@ export class VoxelMeshBuilder {
       const partGroup = new THREE.Group();
       partGroup.name = partName;
       const pivot = PART_PIVOTS[partName] ?? new THREE.Vector3(32, 32, 32);
-      partGroup.position.copy(pivot);
+      // Keep limb pivots for animation, but subtract MODEL_ORIGIN so the
+      // unit stands on (0,0,0) instead of being shifted +32,+32 on XZ.
+      partGroup.position.copy(pivot).sub(MODEL_ORIGIN);
 
       const matMap = this._layers[partName];
       for (const [materialKey, voxels] of matMap.entries()) {
