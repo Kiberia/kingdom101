@@ -54,11 +54,13 @@ export class FieldScene {
     this._decorSpin = [];
     /** @type {UnitActor[]} */
     this._balconyKings = [];
+    this._terrainReady = false;
 
     this._buildLights();
     this._buildSky();
     this._rebuildTerrain();
     this._fitCamera();
+    this._terrainReady = true;
 
     this._onResize = () => this.resize();
     window.addEventListener('resize', this._onResize);
@@ -83,21 +85,52 @@ export class FieldScene {
 
   applyField(field) {
     if (!field) return;
-    if (field.minX != null) this.minX = +field.minX;
-    if (field.maxX != null) this.maxX = +field.maxX;
-    if (field.minY != null) this.minY = +field.minY;
-    if (field.maxY != null) this.maxY = +field.maxY;
-    if (field.radius != null) this.radius = +field.radius;
-    if (field.stepMs != null) this.stepMs = +field.stepMs;
-    if (Array.isArray(field.gateY)) this.gateY = field.gateY.map(Number);
-    this._rebuildTerrain();
-    this._fitCamera();
+    const next = {
+      minX: field.minX != null ? +field.minX : this.minX,
+      maxX: field.maxX != null ? +field.maxX : this.maxX,
+      minY: field.minY != null ? +field.minY : this.minY,
+      maxY: field.maxY != null ? +field.maxY : this.maxY,
+      radius: field.radius != null ? +field.radius : this.radius,
+      stepMs: field.stepMs != null ? +field.stepMs : this.stepMs,
+      gateY: Array.isArray(field.gateY) ? field.gateY.map(Number) : this.gateY,
+    };
+    const gateChanged =
+      next.gateY.length !== this.gateY.length ||
+      next.gateY.some((g, i) => g !== this.gateY[i]);
+    const changed =
+      next.minX !== this.minX ||
+      next.maxX !== this.maxX ||
+      next.minY !== this.minY ||
+      next.maxY !== this.maxY ||
+      next.radius !== this.radius ||
+      next.stepMs !== this.stepMs ||
+      gateChanged ||
+      !this._terrainReady;
+
+    this.minX = next.minX;
+    this.maxX = next.maxX;
+    this.minY = next.minY;
+    this.maxY = next.maxY;
+    this.radius = next.radius;
+    this.stepMs = next.stepMs;
+    this.gateY = next.gateY;
+
+    // Do NOT rebuild castles/kings on every snapshot tick — that drops balcony
+    // kings for empty-field frames and thrash-rebuilds voxel thrones ~4Hz.
+    if (changed) {
+      this._rebuildTerrain();
+      this._fitCamera();
+      this._terrainReady = true;
+    }
   }
 
   setLocalPlayer(you) {
-    this.localPlayer = you === 2 ? 2 : 1;
+    const next = you === 2 ? 2 : 1;
+    if (next === this.localPlayer && this._terrainReady) return;
+    this.localPlayer = next;
     this._rebuildTerrain();
     this._fitCamera();
+    this._terrainReady = true;
   }
 
   resetUnits() {
