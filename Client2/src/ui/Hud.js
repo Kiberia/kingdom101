@@ -1,0 +1,388 @@
+import {
+  RANK_RU,
+  COLOR_RU,
+  rankUnits,
+  rankTags,
+  tagName,
+  isLegalPlay,
+  COLORS,
+} from '../cards/catalog.js';
+import { tipForCard } from '../cards/rulesText.js';
+
+const NOTICE_RU = {
+  played: 'Карта сыграна',
+  queen: 'Трендосетер заказал цвет',
+  six: 'Застрельщик — покройте!',
+  seven: 'Налётчик: добор и пропуск хода',
+  red_king: 'Инфильтратор: соперник берёт 5',
+  ace: 'Чемпион: соперник пропускает ход',
+  drew: 'Карта взята из колоды',
+  passed: 'Ход передан',
+  timeout: 'Время вышло',
+  truce: 'Перемирие!',
+  round: 'Новый раунд',
+};
+
+const ERROR_RU = {
+  not_your_turn: 'Сейчас ход соперника',
+  unknown_card: 'Неизвестная карта',
+  missing_card: 'Такой карты нет в руке',
+  illegal_card: 'Нужна карта того же цвета или достоинства',
+  empty_deck: 'Колода пуста',
+  already_drew: 'За ход можно взять только одну карту',
+  choose_color: 'Выберите цвет для трендосетера',
+  must_play: 'Есть чем покрыть шестёрку — ходите этой картой',
+  round_closed: 'В этом раунде ходить уже нельзя',
+  match_over: 'Матч уже закончен',
+  spawning: 'Подождите — юниты ещё выходят из ворот',
+};
+
+const RANK_EMOJI = {
+  '6': '📯',
+  '7': '🗡️',
+  '8': '🛡️',
+  '9': '⚔️',
+  '10': '🌾',
+  jack: '🥷',
+  queen: '👑',
+  king: '🎌',
+  ace: '💀',
+};
+
+export class Hud {
+  constructor(root, hooks = {}) {
+    this.root = root;
+    this.hooks = hooks;
+    this.snap = null;
+    this.selected = null;
+    this.pendingQueen = null;
+    this._deadline = 0;
+    this._yours = false;
+    this._lastTurn = null;
+    this._build();
+    this._raf = null;
+    this._tick = () => {
+      this._paintHourglass();
+      this._raf = requestAnimationFrame(this._tick);
+    };
+    this._raf = requestAnimationFrame(this._tick);
+  }
+
+  dispose() {
+    if (this._raf) cancelAnimationFrame(this._raf);
+    this.root.innerHTML = '';
+  }
+
+  showError(code) {
+    const msg = ERROR_RU[code] || code || 'Ошибка';
+    this.noticeEl.textContent = msg;
+    this.banner(msg, 1600);
+  }
+
+  banner(text, ms = 1400) {
+    this.bannerEl.textContent = text;
+    this.bannerEl.classList.add('show');
+    clearTimeout(this._bannerT);
+    this._bannerT = setTimeout(() => this.bannerEl.classList.remove('show'), ms);
+  }
+
+  applySnapshot(s) {
+    this.snap = s;
+    if (!s) return;
+
+    const you = s.you || 1;
+    const dSelf = you === 1 ? s.damage1 : s.damage2;
+    const dEnemy = you === 1 ? s.damage2 : s.damage1;
+    const lose = s.losingDamage || 101;
+    const armySelf = (s.units || []).filter((u) => u.player === you).length;
+    const armyEnemy = (s.units || []).filter((u) => u.player !== you).length;
+
+    this.playerName.textContent = 'ВЫ';
+    this.enemyName.textContent = 'ВРАГ';
+    this.playerArmy.textContent = `Армия: ${armySelf}`;
+    this.enemyArmy.textContent = `Армия: ${armyEnemy}`;
+    this.playerWall.textContent = `Стена: ${fmtDmg(dSelf)} / ${lose}`;
+    this.enemyWall.textContent = `Стена: ${fmtDmg(dEnemy)} / ${lose}`;
+    this.playerBar.style.width = `${Math.min(100, (dSelf / lose) * 100)}%`;
+    this.enemyBar.style.width = `${Math.min(100, (dEnemy / lose) * 100)}%`;
+
+    let turnText = 'Ожидание…';
+    if (s.phase === 'GAMEOVER') {
+      const r = s.matchResult;
+      turnText = r === 'WIN' ? 'Победа!' : r === 'LOSS' ? 'Поражение' : 'Ничья';
+      this.banner(turnText, 5000);
+    } else if (s.roundClosed) {
+      turnText = 'Раунд закрыт — ускорение';
+    } else if (s.spawning) {
+      turnText = 'Выход из ворот…';
+    } else if (s.yourTurn) {
+      turnText = s.mustCover ? 'Покройте застрельщика!' : 'Ваш ход';
+    } else {
+      turnText = 'Ход соперника';
+    }
+    this.turnEl.textContent = turnText;
+
+    const notice = NOTICE_RU[s.notice] || '';
+    const extra =
+      s.sixChain > 0 ? ` · цепочка ×${s.sixChain}` : s.orderedColor ? ` · заказ: ${COLOR_RU[s.orderedColor]}` : '';
+    this.noticeEl.textContent = notice + extra;
+
+    if (this._lastTurn !== s.yourTurn && s.yourTurn && s.phase !== 'GAMEOVER') {
+      this.centerEl.classList.add('turn-flash');
+      setTimeout(() => this.centerEl.classList.remove('turn-flash'), 1100);
+    }
+    this._lastTurn = s.yourTurn;
+
+    this._deadline = s.turnDeadlineMs || 0;
+    this._yours = !!s.yourTurn && !s.roundClosed && s.phase !== 'GAMEOVER';
+
+    this.deckCount.textContent = `Колода: ${s.deck ?? '—'}`;
+    this.drawBtn.disabled = !s.yourTurn || !s.canPlay || !!s.drew || s.roundClosed || s.spawning || s.phase === 'GAMEOVER';
+
+    this._paintDiscard(s.discard);
+    this._paintOrder(s);
+    this._paintHand(s);
+  }
+
+  _build() {
+    this.root.innerHTML = `
+      <div class="top-bar">
+        <div class="panel king-chip" id="enemy-chip">
+          <div class="portrait">🏰</div>
+          <div class="meta">
+            <div class="name" id="enemy-name">ВРАГ</div>
+            <div class="stat" id="enemy-army">Армия: 0</div>
+            <div class="stat" id="enemy-wall">Стена: 0 / 101</div>
+            <div class="wall-bar"><i id="enemy-bar"></i></div>
+          </div>
+        </div>
+        <div class="panel center-status" id="center-status">
+          <div class="turn" id="turn-label">Подключение…</div>
+          <div class="notice" id="notice-label"></div>
+          <div class="hourglass"><i id="hourglass-fill"></i></div>
+        </div>
+        <div class="panel king-chip" id="player-chip">
+          <div class="portrait">👑</div>
+          <div class="meta">
+            <div class="name" id="player-name">ВЫ</div>
+            <div class="stat" id="player-army">Армия: 0</div>
+            <div class="stat" id="player-wall">Стена: 0 / 101</div>
+            <div class="wall-bar"><i id="player-bar"></i></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="panel right-panel" id="right-panel">
+        <div>
+          <div class="section-title">Сброс</div>
+          <div class="discard-row">
+            <div class="mini-card" id="discard-card"><span class="rank">—</span></div>
+            <div class="order-hint" id="order-hint">Сыграйте карту цвета или достоинства сброса</div>
+          </div>
+        </div>
+        <div class="deck-row">
+          <span class="count" id="deck-count">Колода: —</span>
+          <button class="btn btn-draw" id="draw-btn" type="button">Взять</button>
+        </div>
+        <div>
+          <div class="section-title">Рука</div>
+          <div class="hand-list" id="hand-list"></div>
+          <div class="color-order" id="color-order">
+            ${COLORS.map((c) => `<button type="button" class="${c}" data-color="${c}">${COLOR_RU[c]}</button>`).join('')}
+          </div>
+        </div>
+        <div class="tip-box" id="tip-box">Выберите карту — справа описание способностей.</div>
+      </div>
+
+      <div class="panel overlay-banner" id="banner"></div>
+    `;
+
+    this.enemyName = this.root.querySelector('#enemy-name');
+    this.playerName = this.root.querySelector('#player-name');
+    this.enemyArmy = this.root.querySelector('#enemy-army');
+    this.playerArmy = this.root.querySelector('#player-army');
+    this.enemyWall = this.root.querySelector('#enemy-wall');
+    this.playerWall = this.root.querySelector('#player-wall');
+    this.enemyBar = this.root.querySelector('#enemy-bar');
+    this.playerBar = this.root.querySelector('#player-bar');
+    this.turnEl = this.root.querySelector('#turn-label');
+    this.noticeEl = this.root.querySelector('#notice-label');
+    this.centerEl = this.root.querySelector('#center-status');
+    this.hourFill = this.root.querySelector('#hourglass-fill');
+    this.discardEl = this.root.querySelector('#discard-card');
+    this.orderHint = this.root.querySelector('#order-hint');
+    this.deckCount = this.root.querySelector('#deck-count');
+    this.drawBtn = this.root.querySelector('#draw-btn');
+    this.handList = this.root.querySelector('#hand-list');
+    this.colorOrder = this.root.querySelector('#color-order');
+    this.tipBox = this.root.querySelector('#tip-box');
+    this.bannerEl = this.root.querySelector('#banner');
+
+    this.drawBtn.addEventListener('click', () => this.hooks.onDraw?.());
+    this.colorOrder.addEventListener('click', (e) => {
+      const btn = e.target.closest('button[data-color]');
+      if (!btn || !this.pendingQueen) return;
+      const { color, rank } = this.pendingQueen;
+      this.hooks.onPlay?.(color, rank, btn.dataset.color);
+      this.pendingQueen = null;
+      this.colorOrder.classList.remove('visible');
+    });
+  }
+
+  _paintDiscard(d) {
+    if (!d) {
+      this.discardEl.innerHTML = `<span class="rank">—</span>`;
+      return;
+    }
+    this.discardEl.innerHTML = `
+      <span class="color-dot color-${d.color}"></span>
+      <span class="rank">${RANK_RU[d.rank] || d.rank}</span>
+      <span class="units">×${d.units ?? rankUnits(d.rank)}</span>
+    `;
+    this.discardEl.style.boxShadow = `inset 0 0 0 3px var(--${d.color})`;
+  }
+
+  _paintOrder(s) {
+    if (s.orderedColor) {
+      this.orderHint.textContent = `Заказан цвет: ${COLOR_RU[s.orderedColor]} (или трендосетер)`;
+    } else if (s.mustCover) {
+      this.orderHint.textContent = `Покройте шестёрку цветом или другой шестёркой (цепочка ${s.sixChain || 1})`;
+    } else if (!s.discard) {
+      this.orderHint.textContent = 'Первый ход раунда — любая карта из руки';
+    } else {
+      this.orderHint.textContent = 'Цвет или достоинство сброса · дама всегда можно';
+    }
+  }
+
+  _paintHand(s) {
+    const hand = s.hand || [];
+    const can = !!s.canPlay && !!s.yourTurn && !s.roundClosed && !s.spawning && s.phase !== 'GAMEOVER';
+    this.handList.innerHTML = '';
+
+    hand.forEach((card, idx) => {
+      const legal = isLegalPlay(card, s) && (!s.mustCover || card.rank === '6' || card.color === s.discard?.color || card.rank === 'queen');
+      const row = document.createElement('div');
+      row.className = 'hand-row';
+      if (!can) row.classList.add('locked');
+      else if (legal) row.classList.add('ok');
+      else row.classList.add('dim');
+
+      const tags = rankTags(card.rank, card.color)
+        .map((t) => tagName(t))
+        .join(' · ');
+      row.innerHTML = `
+        <div class="thumb color-${card.color}">${RANK_EMOJI[card.rank] || '♟'}</div>
+        <div class="info">
+          <div class="title">${COLOR_RU[card.color]} ${RANK_RU[card.rank]}</div>
+          <div class="tags">×${card.units ?? rankUnits(card.rank)}${tags ? ' · ' + tags : ''}</div>
+        </div>
+        <button class="btn play-btn" type="button" ${!can || !legal ? 'disabled' : ''}>Ход</button>
+      `;
+
+      row.addEventListener('mouseenter', () => {
+        this.tipBox.textContent = tipForCard(card);
+      });
+      row.querySelector('.play-btn').addEventListener('click', (e) => {
+        e.stopPropagation();
+        this._tryPlay(card);
+      });
+      row.addEventListener('click', () => {
+        this.selected = idx;
+        this.tipBox.textContent = tipForCard(card);
+        [...this.handList.children].forEach((c, i) => c.classList.toggle('selected', i === idx));
+      });
+      this.handList.appendChild(row);
+    });
+  }
+
+  _tryPlay(card) {
+    const s = this.snap;
+    if (!s || !isLegalPlay(card, s)) return;
+    if (card.rank === 'queen') {
+      const handLeft = (s.hand || []).length;
+      // saint finish: last card — no orderColor
+      if (handLeft === 1) {
+        this.hooks.onPlay?.(card.color, card.rank, null);
+        return;
+      }
+      this.pendingQueen = { color: card.color, rank: card.rank };
+      this.colorOrder.classList.add('visible');
+      this.tipBox.textContent = 'Трендосетер: выберите цвет следующей карты';
+      return;
+    }
+    this.hooks.onPlay?.(card.color, card.rank, null);
+  }
+
+  _paintHourglass() {
+    if (!this.hourFill) return;
+    if (!this._deadline || !this._yours) {
+      this.hourFill.style.width = this._yours ? '100%' : '0%';
+      return;
+    }
+    const left = this._deadline - Date.now();
+    const sec = 20;
+    const w = Math.max(0, Math.min(1, left / (sec * 1000)));
+    this.hourFill.style.width = `${w * 100}%`;
+  }
+}
+
+function fmtDmg(v) {
+  const n = Number(v) || 0;
+  return Number.isInteger(n) ? String(n) : n.toFixed(1);
+}
+
+export function buildMenu(root, { onStart }) {
+  root.innerHTML = `
+    <div class="menu-screen">
+      <div class="panel menu-card">
+        <div class="brand">Kingdom101</div>
+        <div class="brand-sub">Воксельный двор · три ворота · до 101</div>
+        <div class="menu-form">
+          <label for="player-name-input">Имя полководца</label>
+          <input id="player-name-input" maxlength="18" value="Danil" autocomplete="off" />
+          <label for="server-url-input">Сервер</label>
+          <input id="server-url-input" value="${defaultServer()}" autocomplete="off" />
+          <div class="menu-actions">
+            <button class="btn btn-primary" id="btn-bot" type="button">Играть с ботом</button>
+            <button class="btn btn-ghost" id="btn-pvp" type="button">В очередь PvP</button>
+          </div>
+        </div>
+        <div class="menu-hint">Одна колода на двоих. Ходы по очереди. Пустая рука — перемирие. Побеждает тот, чья стена устояла дольше.</div>
+        <div class="menu-status" id="menu-status"></div>
+      </div>
+    </div>
+  `;
+  const status = root.querySelector('#menu-status');
+  const nameInput = root.querySelector('#player-name-input');
+  const urlInput = root.querySelector('#server-url-input');
+  const start = (vsBot) => {
+    status.textContent = 'Подключение…';
+    onStart({
+      name: nameInput.value.trim() || 'Игрок',
+      serverHttp: urlInput.value.trim() || defaultServer(),
+      vsBot,
+      setStatus: (t) => {
+        status.textContent = t;
+      },
+    });
+  };
+  root.querySelector('#btn-bot').addEventListener('click', () => start(true));
+  root.querySelector('#btn-pvp').addEventListener('click', () => start(false));
+  return {
+    hide: () => {
+      root.innerHTML = '';
+    },
+    setStatus: (t) => {
+      if (status) status.textContent = t;
+    },
+  };
+}
+
+function defaultServer() {
+  const { protocol, hostname } = window.location;
+  if (hostname === 'localhost' || hostname === '127.0.0.1') {
+    return `${protocol}//${hostname}:8080`;
+  }
+  // Same-origin via Vite proxy
+  return window.location.origin;
+}
