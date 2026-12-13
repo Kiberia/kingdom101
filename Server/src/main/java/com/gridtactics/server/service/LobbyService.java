@@ -28,7 +28,7 @@ import org.springframework.stereotype.Service;
  * Eligible waiters are paired in queue order.
  *
  * room-assign payload:
- * { roomId, players, minX, maxX, minY, maxY, cell, radius, speed, slowSpeed, fastSpeed, stepMs,
+ * { roomId, players, minX, maxX, minY, maxY, cell, radius, speed, midSpeed, crawlSpeed, fastSpeed, stepMs,
  *   gateY, waveGapMs, streamKey, vsBot }
  */
 @Service
@@ -215,7 +215,8 @@ public class LobbyService {
         msg.put("cell", FieldRules.CELL);
         msg.put("radius", FieldRules.RADIUS);
         msg.put("speed", FieldRules.SPEED);
-        msg.put("slowSpeed", FieldRules.SLOW_SPEED);
+        msg.put("midSpeed", FieldRules.MID_SPEED);
+        msg.put("crawlSpeed", FieldRules.CRAWL_SPEED);
         msg.put("fastSpeed", FieldRules.FAST_SPEED);
         msg.put("stepMs", FieldRules.STEP_MS);
         msg.put("gateY", List.of(FieldRules.GATE_Y[0], FieldRules.GATE_Y[1], FieldRules.GATE_Y[2]));

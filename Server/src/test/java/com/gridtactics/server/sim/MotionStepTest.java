@@ -360,7 +360,8 @@ public final class MotionStepTest {
         contains(json, "\"radius\": 0.05");
         contains(json, "\"step\": 0.05");
         contains(json, "\"speed\": 0.6");
-        contains(json, "\"slowSpeed\": 0.4");
+        contains(json, "\"midSpeed\": 0.3");
+        contains(json, "\"crawlSpeed\": 0.01");
         contains(json, "\"fastSpeed\": 1.8");
         contains(json, "\"cell\": 0.5");
         contains(json, "\"unitsPerPlayer\": 4");
@@ -390,7 +391,8 @@ public final class MotionStepTest {
         check(FieldRules.RADIUS == 0.05, "radius");
         check(FieldRules.STEP == 0.05, "step");
         check(FieldRules.SPEED == 0.6, "speed");
-        check(FieldRules.SLOW_SPEED == 0.4, "slow");
+        check(FieldRules.MID_SPEED == 0.3, "mid");
+        check(FieldRules.CRAWL_SPEED == 0.01, "crawl");
         check(FieldRules.FAST_SPEED == 1.8, "fast");
         check(FieldRules.STEP_MS == 250, "step ms");
         check(Math.abs(FieldRules.STEP / (FieldRules.STEP_MS / 1000.0) - 0.2) < 1e-9, "one step per tick");

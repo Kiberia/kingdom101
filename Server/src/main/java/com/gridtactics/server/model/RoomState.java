@@ -238,7 +238,7 @@ public class RoomState {
         return turnStartedMs;
     }
 
-    /** A new turn. The first {@link CardCatalog#SLOW_MS} use the slow pace. */
+    /** A new turn. Pace decays: open → mid → crawl (see {@link #refreshPace}). */
     public void beginTurn(long now) {
         turnStartedMs = now;
         drewThisTurn = false;
@@ -293,14 +293,24 @@ public class RoomState {
         this.roundClosed = roundClosed;
     }
 
-    /** Slow pace for the opening of a turn, the normal pace after that, and the fast pace once it is set. */
+    /**
+     * Turn pace: {@link FieldRules#SPEED} for {@link CardCatalog#PACE_OPEN_MS},
+     * then {@link FieldRules#MID_SPEED} for {@link CardCatalog#PACE_MID_MS},
+     * then {@link FieldRules#CRAWL_SPEED}. Fast resolve ignores the decay.
+     */
     public void refreshPace(long now) {
         if (roundClosed || baseSpeed == FieldRules.FAST_SPEED) {
             speed = baseSpeed;
             return;
         }
-        boolean slow = now - turnStartedMs < CardCatalog.SLOW_MS;
-        speed = slow ? FieldRules.SLOW_SPEED : baseSpeed;
+        long elapsed = now - turnStartedMs;
+        if (elapsed < CardCatalog.PACE_OPEN_MS) {
+            speed = baseSpeed;
+        } else if (elapsed < CardCatalog.PACE_CRAWL_AFTER_MS) {
+            speed = FieldRules.MID_SPEED;
+        } else {
+            speed = FieldRules.CRAWL_SPEED;
+        }
     }
 
     public double getDamage1() {

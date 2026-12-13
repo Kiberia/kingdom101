@@ -410,7 +410,7 @@ public final class MatchFlow {
         return best;
     }
 
-    /** Plays one card for a player who does not choose by hand: the bot, or a burnt-out candle. */
+    /** Plays one card for a player who does not choose by hand: the bot, or an empty hourglass. */
     public static String autoPlay(RoomState room, int player, Card card) {
         boolean finishingMercy = CardCatalog.healsOnFinish(card) && room.hand(player).size() == 1;
         String order = !finishingMercy && CardCatalog.ordersColor(card)
@@ -679,7 +679,7 @@ public final class MatchFlow {
     }
 
     /**
-     * The candle burned out. The player takes the top card of the shared deck, if any,
+     * The hourglass ran out. The player takes the top card of the shared deck, if any,
      * and the turn passes. Nothing is spawned and units are not moved.
      */
     public static void timeout(RoomState room) {

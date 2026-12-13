@@ -28,7 +28,7 @@ public class RoomService {
 
     private final Map<String, RoomState> rooms = new ConcurrentHashMap<>();
     private final Map<String, ScheduledFuture<?>> tickTimers = new ConcurrentHashMap<>();
-    private final Map<String, ScheduledFuture<?>> candles = new ConcurrentHashMap<>();
+    private final Map<String, ScheduledFuture<?>> hourglasses = new ConcurrentHashMap<>();
     private final Map<String, ScheduledFuture<?>> botTurns = new ConcurrentHashMap<>();
     private final ScheduledExecutorService scheduler;
 
@@ -77,14 +77,14 @@ public class RoomService {
         RoomState room = rooms.get(roomId);
         if (room == null) {
             cancelTick(roomId);
-            cancelCandle(roomId);
+            cancelHourglass(roomId);
             cancelBot(roomId);
             return;
         }
         synchronized (room) {
             if (room.getPhase() != GamePhase.BATTLE) {
                 cancelTick(roomId);
-                cancelCandle(roomId);
+                cancelHourglass(roomId);
                 cancelBot(roomId);
                 return;
             }
@@ -98,7 +98,7 @@ public class RoomService {
             MatchFlow.march(room);
             if (room.getPhase() == GamePhase.BATTLE) {
                 if (room.isRoundClosed()) {
-                    cancelCandle(roomId);
+                    cancelHourglass(roomId);
                     cancelBot(roomId);
                 }
                 int round = room.getRound();
@@ -126,7 +126,7 @@ public class RoomService {
             }
             if (room.getPhase() == GamePhase.GAMEOVER) {
                 cancelTick(roomId);
-                cancelCandle(roomId);
+                cancelHourglass(roomId);
                 cancelBot(roomId);
             }
         }
@@ -138,11 +138,11 @@ public class RoomService {
 
     /**
      * Twenty seconds for a player who can play or still has a deck to draw from.
-     * When it burns out they take one card and the turn passes.
-     * A play before that cancels this candle.
+     * When the sand runs out they take one card and the turn passes.
+     * A play before that cancels this hourglass.
      */
-    private void openCandle(RoomState room) {
-        cancelCandle(room.getRoomId());
+    private void openHourglass(RoomState room) {
+        cancelHourglass(room.getRoomId());
         boolean canAct = MatchFlow.canPlay(room, room.getTurn()) || MatchFlow.canDraw(room);
         if (room.getPhase() != GamePhase.BATTLE || !canAct) {
             room.setTurnDeadlineMs(0);
@@ -153,13 +153,13 @@ public class RoomService {
         String roomId = room.getRoomId();
         room.setTurnDeadlineMs(System.currentTimeMillis() + CardCatalog.TURN_MS);
         ScheduledFuture<?> future = scheduler.schedule(
-                () -> candle(roomId, player, token),
+                () -> hourglass(roomId, player, token),
                 CardCatalog.TURN_MS,
                 TimeUnit.MILLISECONDS);
-        candles.put(roomId, future);
+        hourglasses.put(roomId, future);
     }
 
-    private void candle(String roomId, int player, int token) {
+    private void hourglass(String roomId, int player, int token) {
         RoomState room = rooms.get(roomId);
         if (room == null) {
             return;
@@ -179,11 +179,11 @@ public class RoomService {
         }
     }
 
-    /** Human turns get a candle. The bot, when it is to move, plays one legal card. */
+    /** Human turns get an hourglass. The bot, when it is to move, plays one legal card. */
     private void handOff(RoomState room) {
         if (room.getPhase() != GamePhase.BATTLE || room.isRoundClosed() || MatchFlow.isSpawning(room)) {
             room.setTurnDeadlineMs(0);
-            cancelCandle(room.getRoomId());
+            cancelHourglass(room.getRoomId());
             cancelBot(room.getRoomId());
             return;
         }
@@ -193,11 +193,11 @@ public class RoomService {
             return;
         }
         cancelBot(room.getRoomId());
-        openCandle(room);
+        openHourglass(room);
     }
 
     private void scheduleBot(RoomState room) {
-        cancelCandle(room.getRoomId());
+        cancelHourglass(room.getRoomId());
         cancelBot(room.getRoomId());
         if (!MatchFlow.canPlay(room, room.getTurn()) && !MatchFlow.canDraw(room)) {
             room.setTurnDeadlineMs(0);
@@ -264,7 +264,7 @@ public class RoomService {
             return;
         }
         cancelTick(room.getRoomId());
-        cancelCandle(room.getRoomId());
+        cancelHourglass(room.getRoomId());
         cancelBot(room.getRoomId());
     }
 
@@ -272,8 +272,8 @@ public class RoomService {
         Optional.ofNullable(botTurns.remove(roomId)).ifPresent(future -> future.cancel(false));
     }
 
-    private void cancelCandle(String roomId) {
-        Optional.ofNullable(candles.remove(roomId)).ifPresent(future -> future.cancel(false));
+    private void cancelHourglass(String roomId) {
+        Optional.ofNullable(hourglasses.remove(roomId)).ifPresent(future -> future.cancel(false));
     }
 
     public void play(String roomId, String playerId, String streamKey, String color, String rank,

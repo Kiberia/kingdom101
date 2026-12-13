@@ -51,7 +51,7 @@ public final class CardMatchTest {
         closedRoundWaitsForUnitsThenKeepsDamage();
         closedRoundWaitsForPendingGateWaves();
         sixAsLastCardReshufflesDiscardBeforeTruce();
-        openingOfATurnIsHalfSpeed();
+        turnPaceDecaysOpenMidCrawl();
         timeoutDrawsAndPasses();
         timeoutWithEmptyDeckJustPasses();
         botPlaysFirstLegalCard();
@@ -119,7 +119,12 @@ public final class CardMatchTest {
         contains(json, "\"handSize\": 4");
         contains(json, "\"losingDamage\": 101");
         contains(json, "\"turnSeconds\": 20");
-        check(CardCatalog.TURN_SECONDS == 20, "candle");
+        contains(json, "\"paceOpenMs\": 5000");
+        contains(json, "\"paceMidMs\": 5000");
+        check(CardCatalog.TURN_SECONDS == 20, "hourglass");
+        check(CardCatalog.PACE_OPEN_MS == 5000L, "pace open");
+        check(CardCatalog.PACE_MID_MS == 5000L, "pace mid");
+        check(CardCatalog.PACE_CRAWL_AFTER_MS == 10_000L, "pace crawl after");
         check(CardCatalog.card("yellow", "6").units() == 1, "six");
         check(CardCatalog.card("blue", "7").units() == 1, "seven");
         check(CardCatalog.card("red", "ace").units() == 1, "ace");
@@ -378,7 +383,7 @@ public final class CardMatchTest {
         check(room.isDrewThisTurn(), "one draw is recorded");
         room.setTurnDeadlineMs(12345);
         check(MatchFlow.ALREADY_DREW.equals(MatchFlow.draw(room, 1)), "second draw");
-        check(room.getTurnDeadlineMs() == 12345, "draw does not touch the candle");
+        check(room.getTurnDeadlineMs() == 12345, "draw does not touch the hourglass");
         check(room.getUnits().isEmpty(), "draw spawns nothing");
         check(MatchFlow.NOT_YOUR_TURN.equals(MatchFlow.draw(room, 2)), "not their turn");
         room.setDrewThisTurn(false);
@@ -690,7 +695,7 @@ public final class CardMatchTest {
         check(room.getDeck().isEmpty(), "the shared deck is discarded");
         check(room.isRoundClosed(), "the round is closed");
         check(Math.abs(room.getSpeed() - FieldRules.FAST_SPEED) < 1e-9, "fast pace");
-        check(room.getTurnDeadlineMs() == 0, "no candle");
+        check(room.getTurnDeadlineMs() == 0, "no hourglass");
         room.setTurn(1);
         check(MatchFlow.ROUND_CLOSED.equals(MatchFlow.play(room, 1, "red", "10")), "no plays");
         check(MatchFlow.ROUND_CLOSED.equals(MatchFlow.draw(room, 1)), "no draws");
@@ -789,23 +794,31 @@ public final class CardMatchTest {
         check(!room.isRoundClosed(), "round stays open");
     }
 
-    private static void openingOfATurnIsHalfSpeed() {
-        RoomState room = room("slow");
-        room.beginTurn(System.currentTimeMillis());
+    private static void turnPaceDecaysOpenMidCrawl() {
+        RoomState room = room("pace");
+        long now = System.currentTimeMillis();
+        room.beginTurn(now);
         room.getUnits().add(Circle.between("a", 1, 0, 0, 5, 0));
         MatchFlow.march(room);
-        double slowTick = FieldRules.SLOW_SPEED * (FieldRules.STEP_MS / 1000.0);
-        double normalTick = FieldRules.SPEED * (FieldRules.STEP_MS / 1000.0);
-        near(room.getUnits().get(0).getX(), slowTick, 1e-6);
-        check(Math.abs(room.getSpeed() - FieldRules.SLOW_SPEED) < 1e-9, "slow pace");
-        room.beginTurn(System.currentTimeMillis() - CardCatalog.SLOW_MS - 1);
+        double openTick = FieldRules.SPEED * (FieldRules.STEP_MS / 1000.0);
+        double midTick = FieldRules.MID_SPEED * (FieldRules.STEP_MS / 1000.0);
+        double crawlTick = FieldRules.CRAWL_SPEED * (FieldRules.STEP_MS / 1000.0);
+        near(room.getUnits().get(0).getX(), openTick, 1e-6);
+        check(Math.abs(room.getSpeed() - FieldRules.SPEED) < 1e-9, "open pace");
+
+        room.beginTurn(now - CardCatalog.PACE_OPEN_MS - 1);
         MatchFlow.march(room);
-        near(room.getUnits().get(0).getX(), slowTick + normalTick, 1e-6);
-        check(Math.abs(room.getSpeed() - FieldRules.SPEED) < 1e-9, "normal pace");
+        near(room.getUnits().get(0).getX(), openTick + midTick, 1e-6);
+        check(Math.abs(room.getSpeed() - FieldRules.MID_SPEED) < 1e-9, "mid pace");
+
+        room.beginTurn(now - CardCatalog.PACE_CRAWL_AFTER_MS - 1);
+        MatchFlow.march(room);
+        near(room.getUnits().get(0).getX(), openTick + midTick + crawlTick, 1e-6);
+        check(Math.abs(room.getSpeed() - FieldRules.CRAWL_SPEED) < 1e-9, "crawl pace");
     }
 
     private static void timeoutDrawsAndPasses() {
-        RoomState room = room("candle");
+        RoomState room = room("hourglass");
         room.getDeck().add(CardCatalog.card("yellow", "6"));
         room.getDeck().add(CardCatalog.card("blue", "7"));
         room.getUnits().add(Circle.between("a", 1, 1, 0, 5, 0));
@@ -821,7 +834,7 @@ public final class CardMatchTest {
     }
 
     private static void timeoutWithEmptyDeckJustPasses() {
-        RoomState room = room("empty-candle");
+        RoomState room = room("empty-hourglass");
         room.hand(1).add(CardCatalog.card("red", "ace"));
         room.setTurn(1);
         MatchFlow.timeout(room);

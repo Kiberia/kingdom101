@@ -21,7 +21,7 @@ Damage of **101+** is checked only after the round is fully resolved (field and 
 ## Turns
 
 - Players act **in alternating turns**. Only the player to move may play or draw (within draw rules).
-- **Spawn lock**: the turn does not pass, and neither player may play or draw the next card, until all gate spawn waves of the previously played card have finished spawning (`spawning` / error `spawning`). Once the final wave releases, the turn hands off and the next candle / bot wait starts.
+- **Spawn lock**: the turn does not pass, and neither player may play or draw the next card, until all gate spawn waves of the previously played card have finished spawning (`spawning` / error `spawning`). Once the final wave releases, the turn hands off and the next hourglass / bot wait starts.
 - **Round opener**: player 1 starts round 1. Later rounds are opened by the **winner of the previous round** (the player who emptied their hand on truce). There is no simultaneous card play.
 - Field units keep moving on the server tick while turns happen; card actions do not move units by themselves.
 

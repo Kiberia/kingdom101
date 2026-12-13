@@ -16,10 +16,12 @@ public final class FieldRules {
     public static final double RADIUS = 0.05;
     /** Distance the center travels on each server step. */
     public static final double STEP = 0.05;
-    /** Pace after the first 10 seconds of a turn. */
+    /** Pace for the opening of a turn ({@code paceOpenMs}). */
     public static final double SPEED = 0.6;
-    /** Pace during the first 10 seconds of a turn. */
-    public static final double SLOW_SPEED = 0.4;
+    /** Pace after the opening, before the crawl ({@code paceMidMs}). */
+    public static final double MID_SPEED = 0.3;
+    /** Pace for the rest of the turn hourglass — almost still, so waiting is not free. */
+    public static final double CRAWL_SPEED = 0.01;
     /** Pace when the round closes, or when the deck is empty and nobody can play. */
     public static final double FAST_SPEED = 1.8;
     /** Kept in sync with {@code shared/field.json}; unused by the live sweep collider. */

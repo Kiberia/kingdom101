@@ -38,7 +38,8 @@ public class RoomMessage {
     private double cell;
     private double radius;
     private double speed;
-    private double slowSpeed;
+    private double midSpeed;
+    private double crawlSpeed;
     private double fastSpeed;
     private long stepMs;
     private List<Double> gateY;
@@ -88,7 +89,8 @@ public class RoomMessage {
         message.cell = FieldRules.CELL;
         message.radius = FieldRules.RADIUS;
         message.speed = room.getSpeed();
-        message.slowSpeed = FieldRules.SLOW_SPEED;
+        message.midSpeed = FieldRules.MID_SPEED;
+        message.crawlSpeed = FieldRules.CRAWL_SPEED;
         message.fastSpeed = FieldRules.FAST_SPEED;
         message.stepMs = FieldRules.STEP_MS;
         message.gateY = List.of(FieldRules.GATE_Y[0], FieldRules.GATE_Y[1], FieldRules.GATE_Y[2]);
@@ -149,8 +151,12 @@ public class RoomMessage {
         return speed;
     }
 
-    public double getSlowSpeed() {
-        return slowSpeed;
+    public double getMidSpeed() {
+        return midSpeed;
+    }
+
+    public double getCrawlSpeed() {
+        return crawlSpeed;
     }
 
     public double getFastSpeed() {

@@ -1,15 +1,13 @@
 extends SubViewportContainer
 
-# Server field is still 2D (x, y). Here that plane is XZ; Y is up.
-# Capsules are visuals only — no RigidBody / CharacterBody. Collision stays on the server.
-#
-# Side convention (matches server spawn): player 1 homes at minX and runs toward maxX;
-# player 2 homes at maxX and runs toward minX. Wall tint / towers follow `_local_player`
-# from snapshot `you` (defaults to 1 before assign) so the empty field still reads «you» vs «them».
+# Server field stays 2D (x along march, y across lanes). Presentation remaps so the
+# local seat always sits NEAR the camera (bottom of view) and the enemy wall is FAR
+# (top of view). World X = lane (server y). World Z = depth from home → enemy.
+# Capsules/sprites are visuals only — collision stays on the server.
 
 var _units := {}
 var _speed := 0.01
-# Defaults match shared/field.json so the empty field is already framed before room-assign.
+# Defaults match shared/field.json so the empty field is framed before room-assign.
 var _min_x := 0.0
 var _max_x := 12.0
 var _min_y := -3.0
@@ -27,15 +25,16 @@ var _viewport: SubViewport
 var _world: Node3D
 var _camera: Camera3D
 var _ground: MeshInstance3D
-var _wall_left: MeshInstance3D
-var _wall_right: MeshInstance3D
+var _wall_home: MeshInstance3D
+var _wall_enemy: MeshInstance3D
 var _wall_decor: Node3D
 var _gate_root: Node3D
 var _road_root: Node3D
 var _unit_root: Node3D
-var _meshes := {} # id -> MeshInstance3D
+var _backdrop: MeshInstance3D
+var _meshes := {} # id -> Node3D
 var _paths := {} # id -> MeshInstance3D
-var _clouds: Array = [] # fight puffs covering a collision so the capsules vanish inside them
+var _clouds: Array = [] # fight puffs covering a collision so the tokens vanish inside them
 var _gate_pads := {} # "x:y" -> MeshInstance3D spawn pad
 var _gate_pulse_gen := {} # "x:y" -> int, cancels overlapping pulses
 
@@ -46,20 +45,21 @@ const _COLORS := {
 	"red": Color(0.86, 0.24, 0.22),
 }
 
-# «Ночной двор» palette — court floor, limestone walls, subtle roads.
-const _FLOOR := Color(0.102, 0.114, 0.133) # #1A1D22
-const _WALL := Color(0.902, 0.902, 0.918) # #E6E6EA limestone
-const _WALL_YOURS := Color(0.93, 0.91, 0.86) # warm limestone (home)
-const _WALL_ENEMY := Color(0.78, 0.80, 0.86) # cool limestone (them)
-const _GATE := Color(0.72, 0.74, 0.78)
-const _GATE_YOURS := Color(0.88, 0.84, 0.76)
-const _GATE_ENEMY := Color(0.62, 0.66, 0.74)
-const _ROAD := Color(0.22, 0.24, 0.28)
-const _ROAD_EDGE := Color(0.32, 0.34, 0.38)
-# Straight down. Length runs left to right, the three gates sit on horizontal lines.
-const _PITCH_DEG := -90.0
-const _YAW_DEG := 0.0
+# Pixel court palette — dark yard, warm home stone, cool enemy stone.
+const _FLOOR := Color(0.14, 0.13, 0.12)
+const _WALL_YOURS := Color(0.82, 0.76, 0.62)
+const _WALL_ENEMY := Color(0.55, 0.58, 0.66)
+const _GATE_YOURS := Color(0.88, 0.82, 0.68)
+const _GATE_ENEMY := Color(0.58, 0.62, 0.72)
+const _ROAD := Color(0.28, 0.24, 0.18)
+const _ROAD_EDGE := Color(0.38, 0.34, 0.26)
 const _GATE_YS := [-2.0, 0.0, 2.0]
+# Elevated rear view: look from behind the home castle toward the enemy wall.
+const _CAM_HEIGHT := 5.4
+const _CAM_BACK := 4.2
+const _CAM_LOOK_ALONG := 0.52
+# Sprite width ≈ this many collision diameters (radius*2). Keeps art near the hit disc.
+const _UNIT_DIAMS := 2.2
 
 func _ready() -> void:
 	stretch = true
@@ -248,8 +248,8 @@ func _build_world() -> void:
 	_viewport.transparent_bg = false
 	_viewport.handle_input_locally = false
 	_viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
-	_viewport.msaa_3d = Viewport.MSAA_2X
-	_viewport.size = Vector2i(1280, 420)
+	_viewport.msaa_3d = Viewport.MSAA_DISABLED
+	_viewport.size = Vector2i(960, 720)
 	add_child(_viewport)
 
 	_world = Node3D.new()
@@ -258,31 +258,35 @@ func _build_world() -> void:
 	var env := WorldEnvironment.new()
 	var environment := Environment.new()
 	environment.background_mode = Environment.BG_COLOR
-	environment.background_color = Color(0.06, 0.07, 0.09)
+	environment.background_color = Color(0.08, 0.09, 0.11)
 	environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	# Soft fill — bright ambient turned limestone walls into glowing bars.
-	environment.ambient_light_color = Color(0.32, 0.34, 0.38)
-	environment.ambient_light_energy = 0.55
+	environment.ambient_light_color = Color(0.45, 0.44, 0.42)
+	environment.ambient_light_energy = 0.75
 	env.environment = environment
 	_world.add_child(env)
 
 	var sun := DirectionalLight3D.new()
-	sun.rotation_degrees = Vector3(-90, 0, 0)
-	sun.light_energy = 0.85
+	sun.rotation_degrees = Vector3(-48, 25, 0)
+	sun.light_energy = 0.95
 	sun.shadow_enabled = false
 	_world.add_child(sun)
 
 	_camera = Camera3D.new()
-	_camera.projection = Camera3D.PROJECTION_ORTHOGONAL
+	_camera.projection = Camera3D.PROJECTION_PERSPECTIVE
+	_camera.fov = 42.0
 	_camera.current = true
+	_camera.near = 0.05
+	_camera.far = 80.0
 	_world.add_child(_camera)
 
+	_backdrop = MeshInstance3D.new()
+	_world.add_child(_backdrop)
 	_ground = MeshInstance3D.new()
 	_world.add_child(_ground)
-	_wall_left = MeshInstance3D.new()
-	_world.add_child(_wall_left)
-	_wall_right = MeshInstance3D.new()
-	_world.add_child(_wall_right)
+	_wall_home = MeshInstance3D.new()
+	_world.add_child(_wall_home)
+	_wall_enemy = MeshInstance3D.new()
+	_world.add_child(_wall_enemy)
 	_wall_decor = Node3D.new()
 	_world.add_child(_wall_decor)
 	_road_root = Node3D.new()
@@ -295,149 +299,175 @@ func _build_world() -> void:
 func _home_x(player: int) -> float:
 	return _min_x if player == 1 else _max_x
 
-func _is_ours_wall(wall_x: float) -> bool:
-	return absf(wall_x - _home_x(_local_player)) < 0.001
+func _enemy_x() -> float:
+	return _max_x if _local_player == 1 else _min_x
+
+func _field_length() -> float:
+	return maxf(absf(_enemy_x() - _home_x(_local_player)), 0.01)
+
+## Server (x,y) → world. Local home is always z≈0 (near), enemy wall at z≈length (far).
+func _to_world(sx: float, sy: float) -> Vector3:
+	var home := _home_x(_local_player)
+	var enemy := _enemy_x()
+	var length := absf(enemy - home)
+	var along := 0.0
+	if length > 0.0001:
+		along = (sx - home) / (enemy - home)
+	return Vector3(sy, 0.0, along * length)
 
 func _rebuild_field() -> void:
 	if _ground == null:
 		return
-	var width := maxf(_max_x - _min_x, 0.01)
-	var depth := maxf(_max_y - _min_y, 0.01)
-	var cx := (_min_x + _max_x) * 0.5
-	var cz := -(_min_y + _max_y) * 0.5
+	var length := _field_length()
+	var lane_span := maxf(_max_y - _min_y, 0.01)
+	var cz := length * 0.5
 
-	# Top-down court texture carries floor + wall bands; 3D walls are low ledge accents.
+	# Soft vertical backdrop (pixel lanes art) far behind the enemy wall.
+	var back := QuadMesh.new()
+	back.size = Vector2(lane_span + 4.0, length + 6.0)
+	_backdrop.mesh = back
+	var back_mat := _tex_mat(KingdomSprites.FIELD_LANES, Color(0.1, 0.11, 0.13))
+	back_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	back_mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+	_backdrop.material_override = back_mat
+	_backdrop.position = Vector3(0.0, length * 0.28, length + 1.6)
+	_backdrop.rotation_degrees = Vector3(0.0, 0.0, 0.0)
+
 	var floor_mesh := PlaneMesh.new()
-	floor_mesh.size = Vector2(width + 0.8, depth + 0.6)
+	floor_mesh.size = Vector2(lane_span + 1.6, length + 1.2)
 	_ground.mesh = floor_mesh
-	_ground.material_override = _tex_mat(KingdomSprites.FIELD_COURT, _FLOOR)
-	_ground.position = Vector3(cx, 0.0, cz)
+	var floor_mat := _mat(_FLOOR)
+	floor_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_ground.material_override = floor_mat
+	_ground.position = Vector3(0.0, 0.0, cz)
 
-	_paint_wall(_wall_left, _min_x, depth, cz)
-	_paint_wall(_wall_right, _max_x, depth, cz)
-	_rebuild_wall_decor(depth, cz)
-	_rebuild_roads(width, depth, cx, cz)
-	_rebuild_gates()
+	_paint_wall(_wall_home, 0.0, lane_span, true)
+	_paint_wall(_wall_enemy, length, lane_span, false)
+	_rebuild_wall_decor(length, lane_span)
+	_rebuild_roads(length, lane_span)
+	_rebuild_gates(length)
 
-func _paint_wall(wall: MeshInstance3D, wall_x: float, depth: float, cz: float) -> void:
-	var ours := _is_ours_wall(wall_x)
-	# From orthographic top-down, only wall thickness (X) reads as a band — keep it wide and low.
-	var wall_h := 0.12
-	var wall_t := 0.55 if ours else 0.48
+func _paint_wall(wall: MeshInstance3D, z: float, lane_span: float, ours: bool) -> void:
+	var wall_h := 1.35 if ours else 1.55
+	var wall_t := 0.55
 	var wall_mesh := BoxMesh.new()
-	wall_mesh.size = Vector3(wall_t, wall_h, depth + 0.15)
+	wall_mesh.size = Vector3(lane_span + 1.4, wall_h, wall_t)
 	wall.mesh = wall_mesh
-	var mat := _mat(_WALL_YOURS if ours else _WALL_ENEMY)
-	mat.albedo_color = mat.albedo_color.darkened(0.08)
+	var tex_path := KingdomSprites.WALL_HOME if ours else KingdomSprites.WALL_ENEMY
+	var mat := _tex_mat(tex_path, _WALL_YOURS if ours else _WALL_ENEMY)
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+	mat.uv1_scale = Vector3(3.0, 1.2, 1.0)
+	if ours:
+		# See through your own wall so units leaving the gates stay readable.
+		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		mat.albedo_color = Color(1, 1, 1, 0.42)
+		mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	else:
+		mat.albedo_color = Color(1, 1, 1, 1)
 	wall.material_override = mat
-	wall.position = Vector3(wall_x, wall_h * 0.5, cz)
+	wall.position = Vector3(0.0, wall_h * 0.5, z)
 
-func _rebuild_wall_decor(depth: float, cz: float) -> void:
+func _rebuild_wall_decor(length: float, lane_span: float) -> void:
 	if _wall_decor == null:
 		return
 	for child in _wall_decor.get_children():
 		child.queue_free()
-	for wall_x in [_min_x, _max_x]:
-		var ours := _is_ours_wall(wall_x)
+	# Bastion pads + king marks at home (near) and enemy balcony (far).
+	for item in [[0.0, true], [length, false]]:
+		var z: float = item[0]
+		var ours: bool = item[1]
 		var tint := _WALL_YOURS if ours else _WALL_ENEMY
-		var cap := tint.lightened(0.08) if ours else tint.darkened(0.12)
-		# Flat bastion pads at corners — readable from above, not tall shafts.
-		var bastion_r := 0.28 if ours else 0.24
 		for side in [-1.0, 1.0]:
-			var z: float = cz + float(side) * (depth * 0.5 + 0.02)
 			var pad := MeshInstance3D.new()
 			var cyl := CylinderMesh.new()
-			cyl.top_radius = bastion_r
-			cyl.bottom_radius = bastion_r * 1.05
-			cyl.height = 0.1
+			cyl.top_radius = 0.32 if ours else 0.28
+			cyl.bottom_radius = 0.34 if ours else 0.3
+			cyl.height = 1.6 if ours else 1.85
 			pad.mesh = cyl
-			pad.material_override = _mat(cap)
-			pad.position = Vector3(wall_x, 0.06, z)
+			var pad_mat := _tex_mat(KingdomSprites.WALL_HOME if ours else KingdomSprites.WALL_ENEMY, tint.darkened(0.08))
+			pad_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+			pad_mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+			if ours:
+				pad_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+				pad_mat.albedo_color = Color(1, 1, 1, 0.4)
+				pad_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+			pad.material_override = pad_mat
+			pad.position = Vector3(side * (lane_span * 0.5 + 0.15), cyl.height * 0.5, z)
 			_wall_decor.add_child(pad)
-			var nub := MeshInstance3D.new()
-			var nub_mesh := BoxMesh.new()
-			nub_mesh.size = Vector3(bastion_r * 1.1, 0.06, bastion_r * 1.1)
-			nub.mesh = nub_mesh
-			nub.material_override = _mat(tint.darkened(0.12))
-			nub.position = Vector3(wall_x, 0.12, z)
-			_wall_decor.add_child(nub)
-		_add_run_mark(wall_x, ours, cz)
+		# Throne / balcony cue — simple block, readable from rear camera.
+		var seat := MeshInstance3D.new()
+		var seat_mesh := BoxMesh.new()
+		seat_mesh.size = Vector3(0.7, 0.55 if ours else 0.35, 0.4)
+		seat.mesh = seat_mesh
+		var seat_mat := _flat(tint.lightened(0.08 if ours else 0.02))
+		if ours:
+			seat_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+			seat_mat.albedo_color = Color(tint.r, tint.g, tint.b, 0.45)
+		seat.material_override = seat_mat
+		var seat_z := z + (-0.35 if ours else 0.25)
+		seat.position = Vector3(0.0, 0.9 if ours else 1.35, seat_z)
+		_wall_decor.add_child(seat)
 
-func _add_run_mark(wall_x: float, ours: bool, cz: float) -> void:
-	# Visual only — a short arrow on the court pointing the way units leave this wall.
-	var inward := 1.0 if wall_x <= (_min_x + _max_x) * 0.5 else -1.0
-	var mark := MeshInstance3D.new()
-	var wedge := PrismMesh.new()
-	wedge.size = Vector3(0.55, 0.02, 0.28)
-	mark.mesh = wedge
-	var ink := Color(_GATE_YOURS.r, _GATE_YOURS.g, _GATE_YOURS.b, 0.7) if ours else Color(_GATE_ENEMY.r, _GATE_ENEMY.g, _GATE_ENEMY.b, 0.55)
-	var mat := _mat(ink)
-	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mark.material_override = mat
-	mark.position = Vector3(wall_x + inward * 0.55, 0.015, cz)
-	# Prism tip along +Z by default; yaw so tip aims along +X (toward enemy from minX).
-	mark.rotation_degrees = Vector3(0.0, 90.0 if inward > 0.0 else -90.0, 0.0)
-	_wall_decor.add_child(mark)
-
-func _rebuild_roads(width: float, _depth: float, cx: float, cz: float) -> void:
+func _rebuild_roads(length: float, lane_span: float) -> void:
 	if _road_root == null:
 		return
 	for child in _road_root.get_children():
 		child.queue_free()
-	# Light road division between walls — visual only, no client physics.
-	var avenue := MeshInstance3D.new()
-	var avenue_mesh := BoxMesh.new()
-	avenue_mesh.size = Vector3(maxf(width - 0.5, 0.01), 0.008, 0.55)
-	avenue.mesh = avenue_mesh
-	var avenue_mat := _mat(Color(_ROAD.r, _ROAD.g, _ROAD.b, 0.95))
-	avenue.material_override = avenue_mat
-	avenue.position = Vector3(cx, 0.005, cz)
-	_road_root.add_child(avenue)
-	# Soft edge rails along the lane bounds.
-	for edge_y in [_min_y + 0.15, _max_y - 0.15]:
-		var rail := MeshInstance3D.new()
-		var rail_mesh := BoxMesh.new()
-		rail_mesh.size = Vector3(maxf(width - 0.4, 0.01), 0.006, 0.04)
-		rail.mesh = rail_mesh
-		var rail_mat := _mat(Color(_ROAD_EDGE.r, _ROAD_EDGE.g, _ROAD_EDGE.b, 0.55))
-		rail_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		rail.material_override = rail_mat
-		rail.position = Vector3(cx, 0.004, -edge_y)
-		_road_root.add_child(rail)
-	# Dashed center ticks along the avenue (depth is Z in world).
-	var span := maxf(width - 1.0, 0.01)
-	var ticks := 7
+	# Three vertical lanes (forward/back) matching gate Y.
+	for gate_y in _GATE_YS:
+		var lane := MeshInstance3D.new()
+		var strip := BoxMesh.new()
+		strip.size = Vector3(0.85, 0.01, length - 0.3)
+		lane.mesh = strip
+		var mat := _mat(Color(_ROAD.r, _ROAD.g, _ROAD.b, 0.92))
+		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		lane.material_override = mat
+		lane.position = Vector3(float(gate_y), 0.006, length * 0.5)
+		_road_root.add_child(lane)
+		# Soft edge rails.
+		for side in [-1.0, 1.0]:
+			var rail := MeshInstance3D.new()
+			var rail_mesh := BoxMesh.new()
+			rail_mesh.size = Vector3(0.05, 0.008, length - 0.4)
+			rail.mesh = rail_mesh
+			var rail_mat := _mat(Color(_ROAD_EDGE.r, _ROAD_EDGE.g, _ROAD_EDGE.b, 0.55))
+			rail_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+			rail_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+			rail.material_override = rail_mat
+			rail.position = Vector3(float(gate_y) + side * 0.44, 0.005, length * 0.5)
+			_road_root.add_child(rail)
+	# Outer court rails.
+	for edge in [_min_y + 0.2, _max_y - 0.2]:
+		var bound := MeshInstance3D.new()
+		var bound_mesh := BoxMesh.new()
+		bound_mesh.size = Vector3(0.04, 0.006, length - 0.2)
+		bound.mesh = bound_mesh
+		bound.material_override = _flat(_ROAD_EDGE.darkened(0.15))
+		bound.position = Vector3(edge, 0.004, length * 0.5)
+		_road_root.add_child(bound)
+	# Depth tick marks so forward motion reads clearly.
+	var ticks := 8
 	for i in ticks:
 		var t := (float(i) + 0.5) / float(ticks)
 		var tick := MeshInstance3D.new()
 		var tick_mesh := BoxMesh.new()
-		tick_mesh.size = Vector3(0.22, 0.009, 0.08)
+		tick_mesh.size = Vector3(lane_span * 0.55, 0.009, 0.08)
 		tick.mesh = tick_mesh
-		tick.material_override = _mat(_ROAD_EDGE.lightened(0.12))
-		tick.position = Vector3(_min_x + 0.5 + span * t, 0.006, cz)
+		tick.material_override = _flat(_ROAD_EDGE.lightened(0.08))
+		tick.position = Vector3(0.0, 0.007, length * t)
 		_road_root.add_child(tick)
 
-func _rebuild_gates() -> void:
+func _rebuild_gates(length: float) -> void:
 	if _gate_root == null:
 		return
 	for child in _gate_root.get_children():
 		child.queue_free()
 	_gate_pads.clear()
-	var width := maxf(_max_x - _min_x, 0.01)
 	for gate_y in _GATE_YS:
-		# Lane road groove — still centered on the spawn Y, does not move gate coords.
-		var line := MeshInstance3D.new()
-		var strip := BoxMesh.new()
-		strip.size = Vector3(width - 0.35, 0.01, 0.14)
-		line.mesh = strip
-		var line_mat := _mat(Color(_ROAD.r, _ROAD.g, _ROAD.b, 0.7))
-		line_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		line.material_override = line_mat
-		line.position = Vector3((_min_x + _max_x) * 0.5, 0.008, -gate_y)
-		_gate_root.add_child(line)
-		for gate_x in [_min_x, _max_x]:
-			_add_gate_portal(gate_x, gate_y)
+		# Home gates near (z≈0), enemy gates far (z≈length).
+		_add_gate_portal(_home_x(_local_player), float(gate_y), 0.0, true)
+		_add_gate_portal(_enemy_x(), float(gate_y), length, false)
 
 func _gate_key(gate_x: float, gate_y: float) -> String:
 	return "%.3f:%.3f" % [gate_x, gate_y]
@@ -461,23 +491,24 @@ func _pulse_gate(player: int, y: float) -> void:
 	var key := _gate_key(gate_x, gate_y)
 	var gen := int(_gate_pulse_gen.get(key, 0)) + 1
 	_gate_pulse_gen[key] = gen
-	var ours := _is_ours_wall(gate_x)
+	var ours := player == _local_player
 	var stone: Color = _GATE_YOURS if ours else _GATE_ENEMY
 	var pad: MeshInstance3D = _gate_pads.get(key)
 	if pad != null and is_instance_valid(pad) and pad.has_meta("base_color"):
 		stone = pad.get_meta("base_color")
+	var world := _to_world(gate_x, gate_y)
 	var flash := MeshInstance3D.new()
 	var puck := CylinderMesh.new()
-	puck.top_radius = 0.2
-	puck.bottom_radius = 0.22
-	puck.height = 0.06
+	puck.top_radius = 0.22
+	puck.bottom_radius = 0.24
+	puck.height = 0.08
 	flash.mesh = puck
 	var mat := _mat(stone.lightened(0.42))
 	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	mat.albedo_color = Color(stone.r, stone.g, stone.b, 0.92).lightened(0.35)
 	flash.material_override = mat
-	flash.position = Vector3(gate_x, 0.05, -gate_y)
+	flash.position = Vector3(world.x, 0.06, world.z)
 	_unit_root.add_child(flash)
 	var tween := create_tween()
 	tween.set_parallel(true)
@@ -490,58 +521,63 @@ func _pulse_gate(player: int, y: float) -> void:
 			flash.queue_free()
 	)
 
-func _add_gate_portal(gate_x: float, gate_y: float) -> void:
-	var ours := _is_ours_wall(gate_x)
+func _add_gate_portal(gate_x: float, gate_y: float, z: float, ours: bool) -> void:
 	var stone := _GATE_YOURS if ours else _GATE_ENEMY
-	var z: float = -gate_y
-	# Spawn pad stays exactly on (gate_x, gate_y) — server spawn unchanged.
+	var x := float(gate_y)
+	# Textured arch plate facing the camera.
+	var arch := MeshInstance3D.new()
+	var arch_mesh := QuadMesh.new()
+	arch_mesh.size = Vector2(0.85, 1.15 if ours else 1.25)
+	arch.mesh = arch_mesh
+	var arch_mat := _tex_mat(KingdomSprites.GATE, stone.darkened(0.1))
+	arch_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	arch_mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+	if ours:
+		arch_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		arch_mat.albedo_color = Color(1, 1, 1, 0.55)
+		arch_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	arch.material_override = arch_mat
+	arch.position = Vector3(x, arch_mesh.size.y * 0.5, z + (-0.02 if ours else 0.02))
+	_gate_root.add_child(arch)
+	# Spawn pad on the court.
 	var pad := MeshInstance3D.new()
 	var puck := CylinderMesh.new()
-	puck.top_radius = 0.18
-	puck.bottom_radius = 0.18
+	puck.top_radius = 0.2
+	puck.bottom_radius = 0.2
 	puck.height = 0.05
 	pad.mesh = puck
-	pad.material_override = _mat(stone)
-	pad.position = Vector3(gate_x, 0.03, z)
+	var pad_mat := _flat(stone)
+	if ours:
+		pad_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		pad_mat.albedo_color = Color(stone.r, stone.g, stone.b, 0.55)
+	pad.material_override = pad_mat
+	pad.position = Vector3(x, 0.03, z + (0.28 if ours else -0.28))
 	pad.set_meta("base_color", stone)
 	_gate_root.add_child(pad)
 	_gate_pads[_gate_key(gate_x, gate_y)] = pad
-	# Flat gate cheeks from above — tall pillars read as dots/bars under ortho top-down.
-	var flank := 0.28
 	for side in [-1.0, 1.0]:
 		var cheek := MeshInstance3D.new()
 		var cheek_mesh := BoxMesh.new()
-		cheek_mesh.size = Vector3(0.34 if ours else 0.3, 0.08, 0.12)
+		cheek_mesh.size = Vector3(0.16, 1.05 if ours else 1.15, 0.28)
 		cheek.mesh = cheek_mesh
-		cheek.material_override = _mat(stone.darkened(0.1))
-		cheek.position = Vector3(gate_x, 0.05, z + float(side) * flank)
+		var cheek_mat := _tex_mat(KingdomSprites.WALL_HOME if ours else KingdomSprites.WALL_ENEMY, stone)
+		cheek_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		cheek_mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+		if ours:
+			cheek_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+			cheek_mat.albedo_color = Color(1, 1, 1, 0.5)
+			cheek_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+		cheek.material_override = cheek_mat
+		cheek.position = Vector3(x + side * 0.42, cheek_mesh.size.y * 0.5, z)
 		_gate_root.add_child(cheek)
-	var inward := 1.0 if gate_x <= (_min_x + _max_x) * 0.5 else -1.0
-	var sill := MeshInstance3D.new()
-	var sill_mesh := BoxMesh.new()
-	sill_mesh.size = Vector3(0.16, 0.03, flank * 2.0)
-	sill.mesh = sill_mesh
-	sill.material_override = _mat(stone.darkened(0.2))
-	sill.position = Vector3(gate_x + inward * 0.14, 0.02, z)
-	_gate_root.add_child(sill)
 
 func _fit_camera() -> void:
 	if _camera == null:
 		return
-	var cx := (_min_x + _max_x) * 0.5
-	var cz := -(_min_y + _max_y) * 0.5
-	var width := maxf(_max_x - _min_x, 0.01)
-	var depth := maxf(_max_y - _min_y, 0.01)
-	var aspect := 1.6
-	if size.x > 1.0 and size.y > 1.0:
-		aspect = size.x / size.y
-	var pad := 1.25
-	# Ortho size is the full vertical span. Fit both axes so the rectangle stays straight.
-	var size_for_depth := depth * pad
-	var size_for_width := width * pad / maxf(aspect, 0.01)
-	_camera.size = maxf(size_for_depth, size_for_width)
-	_camera.rotation_degrees = Vector3(_PITCH_DEG, _YAW_DEG, 0.0)
-	_camera.global_position = Vector3(cx, 30.0, cz)
+	var length := _field_length()
+	# Sit behind the home castle, look toward the enemy wall / mid-field.
+	_camera.global_position = Vector3(0.0, _CAM_HEIGHT, -_CAM_BACK)
+	_camera.look_at(Vector3(0.0, 0.35, length * _CAM_LOOK_ALONG), Vector3.UP)
 
 func _ensure_mesh(id: String, unit: Dictionary) -> void:
 	if _meshes.has(id) and is_instance_valid(_meshes[id]):
@@ -575,51 +611,80 @@ func _paint_mesh(id: String, unit: Dictionary) -> void:
 	var path: MeshInstance3D = _paths.get(id)
 	if path != null and is_instance_valid(path):
 		var color: Color = _COLORS.get(color_name, Color.WHITE)
-		# Quiet lane hint — not a neon debug ray.
-		var path_mat := _mat(Color(color.r, color.g, color.b, 0.14))
+		var path_mat := _mat(Color(color.r, color.g, color.b, 0.16))
 		path_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 		path_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 		path.material_override = path_mat
 
-# Everything stays inside r, the server collision radius, so what touches on screen is what collides.
 func _build_token(root: Node3D, color_name: String, hits: int, player: int, r: float) -> void:
 	var color: Color = _COLORS.get(color_name, Color.WHITE)
 	var token := KingdomSprites.unit_tex(color_name)
-	# Dark rim marks the opponent relative to local seat (not hard-coded player 2).
-	if player != _local_player:
-		var rim := _puck(r, r * 0.35, Color(0.05, 0.05, 0.06))
-		rim.position.y = r * 0.15
-		root.add_child(rim)
+	var hit_r := maxf(r, 0.04)
+	# True server hitbox disc — collisions use radius, not the tall billboard.
+	var hit := _puck(hit_r, 0.016, Color(color.r, color.g, color.b, 0.6))
+	var hit_mat := hit.material_override as StandardMaterial3D
+	if hit_mat != null:
+		hit_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	hit.position.y = 0.01
+	root.add_child(hit)
+	# Soft ground shadow ≈ hit disc.
+	var shadow := _puck(hit_r * 1.15, 0.01, Color(0.02, 0.02, 0.03, 0.4))
+	var shadow_mat := shadow.material_override as StandardMaterial3D
+	if shadow_mat != null:
+		shadow_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	shadow.position.y = 0.005
+	root.add_child(shadow)
 	if token != null:
-		# Textured puck (not a square Sprite3D — unit jpgs have opaque backdrops).
-		var inner := r * (0.78 if player != _local_player else 1.0)
-		var body := _puck(inner, r * 0.55, Color.WHITE)
-		var mat := StandardMaterial3D.new()
-		mat.albedo_texture = token
-		mat.albedo_color = Color.WHITE
-		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
-		body.material_override = mat
-		body.position.y = r * 0.28
-		root.add_child(body)
+		var sprite := Sprite3D.new()
+		sprite.texture = token
+		# Fit sprite width to a few collision diameters so art tracks the hit circle.
+		var tex_w := maxf(float(token.get_width()), 1.0)
+		var tex_h := maxf(float(token.get_height()), 1.0)
+		var target_w := hit_r * 2.0 * _UNIT_DIAMS
+		var pixel := target_w / tex_w
+		sprite.pixel_size = pixel
+		sprite.centered = true
+		sprite.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		sprite.transparent = true
+		sprite.alpha_cut = SpriteBase3D.ALPHA_CUT_DISABLED
+		sprite.alpha_antialiasing_mode = BaseMaterial3D.ALPHA_ANTIALIASING_OFF
+		sprite.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+		# Centered billboard: lift by half sprite height so feet sit on the court.
+		var world_h := tex_h * pixel
+		sprite.position.y = world_h * 0.5
+		# Same silhouette both ways (Civ-1 palette swap). Opponent gets a dark foot-rim.
+		if player == _local_player:
+			sprite.modulate = Color(1.0, 1.0, 1.0)
+		else:
+			sprite.modulate = Color(1.05, 1.0, 0.98)
+			var rim := _puck(hit_r * 1.25, 0.02, Color(0.05, 0.05, 0.07, 0.85))
+			var rim_mat := rim.material_override as StandardMaterial3D
+			if rim_mat != null:
+				rim_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+			rim.position.y = 0.015
+			root.add_child(rim)
+		root.add_child(sprite)
+		if hits > 1:
+			var shown := mini(hits, 3)
+			var gap := hit_r * 1.1
+			var pip_y := world_h + hit_r * 0.6
+			for pip in shown:
+				var dot := _puck(hit_r * 0.35, hit_r * 0.4, Color(0.98, 0.98, 0.96))
+				dot.position = Vector3(-gap * float(shown - 1) * 0.5 + gap * float(pip), pip_y, 0.0)
+				root.add_child(dot)
 	else:
-		var inner := r * (0.78 if player != _local_player else 1.0)
-		if color_name == "yellow":
-			var ring := _puck(inner, r * 0.5, color.lightened(0.45))
-			ring.position.y = r * 0.25
-			root.add_child(ring)
-			inner *= 0.72
-		var body := _puck(inner, r * 0.6, color)
-		body.position.y = r * 0.3
+		# Fallback colored marker if pixel art failed to load.
+		var body := _puck(hit_r, hit_r * 1.2, color)
+		body.position.y = hit_r * 0.6
 		root.add_child(body)
-		_add_trait_mark(root, color_name, r)
-	if hits > 1:
-		var shown := mini(hits, 3)
-		var gap := r * 0.42
-		for pip in shown:
-			var dot := _puck(r * 0.15, r * 0.2, Color(0.98, 0.98, 0.96))
-			dot.position = Vector3(-gap * float(shown - 1) * 0.5 + gap * float(pip), r * 0.85, r * 0.45)
-			root.add_child(dot)
+		_add_trait_mark(root, color_name, hit_r)
+		if hits > 1:
+			var shown_fb := mini(hits, 3)
+			var gap_fb := hit_r * 1.1
+			for pip in shown_fb:
+				var dot_fb := _puck(hit_r * 0.35, hit_r * 0.4, Color(0.98, 0.98, 0.96))
+				dot_fb.position = Vector3(-gap_fb * float(shown_fb - 1) * 0.5 + gap_fb * float(pip), hit_r * 2.2, 0.0)
+				root.add_child(dot_fb)
 
 func _add_trait_mark(root: Node3D, color_name: String, r: float) -> void:
 	var ink := Color(0.98, 0.97, 0.93)
@@ -633,7 +698,6 @@ func _add_trait_mark(root: Node3D, color_name: String, r: float) -> void:
 			mesh.bottom_radius = r * 0.32
 			mesh.height = r * 0.8
 			cone.mesh = mesh
-			# look_at aims -Z at the destination, so the tip points that way.
 			cone.rotation_degrees = Vector3(-90, 0, 0)
 			cone.position = Vector3(0, r * 0.75, -r * 0.1)
 			cone.material_override = _flat(ink)
@@ -680,54 +744,53 @@ func _place_mesh(id: String, unit: Dictionary) -> void:
 	if not is_instance_valid(_meshes.get(id)):
 		return
 	var root: Node3D = _meshes[id]
-	var x := float(unit["x"])
-	var z := -float(unit["y"])
-	root.position = Vector3(x, 0.0, z)
-	var dest := Vector3(float(unit["destX"]), 0.0, -float(unit["destY"]))
-	if dest.distance_to(root.position) > 0.001:
-		root.look_at(dest, Vector3.UP)
+	var at := _to_world(float(unit["x"]), float(unit["y"]))
+	root.position = at
+	var dest := _to_world(float(unit["destX"]), float(unit["destY"]))
+	# Billboard sprites face the camera; keep a quiet lane path on the ground.
 	var path: MeshInstance3D = _paths.get(id)
 	if path == null or not is_instance_valid(path):
 		return
-	var from := Vector3(x, 0.02, z)
-	var delta := dest - from
+	var from := Vector3(at.x, 0.02, at.z)
+	var to := Vector3(dest.x, 0.02, dest.z)
+	var delta := to - from
 	delta.y = 0.0
-	var length := delta.length()
+	var span := delta.length()
 	var box := path.mesh as BoxMesh
 	if box == null:
 		box = BoxMesh.new()
 		path.mesh = box
 	var r := maxf(float(unit.get("radius", _radius)), 0.005)
-	box.size = Vector3(r * 0.12, 0.008, maxf(length, 0.001))
-	path.position = from.lerp(dest, 0.5)
+	box.size = Vector3(r * 0.9, 0.01, maxf(span, 0.001))
+	path.position = from.lerp(to, 0.5)
 	path.position.y = 0.015
-	if length > 0.0001:
-		path.look_at(dest, Vector3.UP)
+	if span > 0.0001:
+		path.look_at(to, Vector3.UP)
 
 func _fight_cloud(x: float, y: float) -> void:
 	var at := Vector2(x, y)
-	# Two touching units span four radii; the puff covers about that, not the whole lane.
 	for cloud in _clouds:
 		var age := float(cloud["age"])
 		if age < 0.55 and at.distance_to(cloud["at"]) < _radius * 5.0:
 			return
+	var world := _to_world(x, y)
 	var root := Node3D.new()
-	root.position = Vector3(x, _radius * 0.8, -y)
+	root.position = Vector3(world.x, 0.35, world.z)
 	_unit_root.add_child(root)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = int(absf(x * 1000.0 + y * 100.0)) + Time.get_ticks_msec()
 	var mats: Array[StandardMaterial3D] = []
-	for _blob in 7:
+	for _blob in 9:
 		var blob := MeshInstance3D.new()
 		var sphere := SphereMesh.new()
-		var puff := _radius * rng.randf_range(1.2, 1.8)
+		var puff := 0.18 * rng.randf_range(1.0, 1.7)
 		sphere.radius = puff
 		sphere.height = puff * 2.0
 		blob.mesh = sphere
 		blob.position = Vector3(
-			rng.randf_range(-1.0, 1.0) * _radius * 1.4,
-			rng.randf_range(0.0, 1.0) * _radius,
-			rng.randf_range(-1.0, 1.0) * _radius * 1.4)
+			rng.randf_range(-1.0, 1.0) * 0.22,
+			rng.randf_range(0.0, 1.0) * 0.28,
+			rng.randf_range(-1.0, 1.0) * 0.22)
 		var shade := rng.randf_range(0.8, 0.96)
 		var mat := StandardMaterial3D.new()
 		mat.albedo_color = Color(shade, shade, shade * 0.97, 0.94)
@@ -806,7 +869,6 @@ func _mat(color: Color) -> StandardMaterial3D:
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_RESIZED and _viewport != null:
-		# stretch=true copies our size; keep an explicit fallback for early layout.
 		if size.x > 1.0 and size.y > 1.0:
 			_viewport.size = Vector2i(maxi(int(size.x), 2), maxi(int(size.y), 2))
 		_fit_camera()

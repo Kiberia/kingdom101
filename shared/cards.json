@@ -99,5 +99,7 @@
   ],
   "handSize": 4,
   "losingDamage": 101,
-  "turnSeconds": 20
+  "turnSeconds": 20,
+  "paceOpenMs": 5000,
+  "paceMidMs": 5000
 }

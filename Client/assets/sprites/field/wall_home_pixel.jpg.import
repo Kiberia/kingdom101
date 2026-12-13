@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://b87tbrg83bavx"
-path="res://.godot/imported/ui_candle.jpg-d3d6e56c84efb1a2a252d3be1242d094.ctex"
+uid="uid://4lxs7xhijc21"
+path="res://.godot/imported/wall_home_pixel.jpg-16d1fa7aa627c70be56a93a85aa2a351.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/sprites/ui/ui_candle.jpg"
-dest_files=["res://.godot/imported/ui_candle.jpg-d3d6e56c84efb1a2a252d3be1242d094.ctex"]
+source_file="res://assets/sprites/field/wall_home_pixel.jpg"
+dest_files=["res://.godot/imported/wall_home_pixel.jpg-16d1fa7aa627c70be56a93a85aa2a351.ctex"]
 
 [params]
 

@@ -1,6 +1,6 @@
-# kingdom101 sprites — «Ночной двор»
+# kingdom101 sprites — «Ночной двор» + pixel units
 
-Подключены через `KingdomSprites` → card layout / back, `field_view`, иконки свечки/колоды в `main.tscn`.
+Подключены через `KingdomSprites` → card layout / back, `field_view`, иконки песочных часов/колоды в `main.tscn`.
 
 ## ranks/ — портреты на лицо карты (Variant 3)
 
@@ -19,16 +19,25 @@
 ## ui/
 
 - `card_back.jpg` — рубашка
-- `ui_candle.jpg` — иконка свечки
+- `ui_hourglass.jpg` — иконка песочных часов
 - `ui_deck.jpg` — иконка колоды
 
 ## field/
 
-- `field_court.jpg` — фон двора (top-down)
-- `gate_portal.jpg` — ворота
-- `wall_tower_home.jpg` — башня своего края
-- `wall_tower_enemy.jpg` — башня края соперника
+- `field_court.jpg` / `field_court_topdown.jpg` — старый top-down двор
+- `field_lanes_pixel.jpg` — pixel backdrop (свой замок снизу → враг сверху)
+- `wall_home_pixel.png` — своя стена (на клиенте полупрозрачная)
+- `wall_enemy_pixel.png` — стена соперника
+- `gate_portal_pixel.png` — арка ворот
+- `gate_portal.jpg` / `wall_tower_*.jpg` — запасной арт
 
 ## units/
 
-Токены top-down по цвету: `unit_yellow|green|blue|red.jpg`
+Pixel токены (один силуэт, palette-swap по цвету):
+
+- `unit_yellow_pixel.png`
+- `unit_green_pixel.png`
+- `unit_blue_pixel.png`
+- `unit_red_pixel.png`
+
+Старые top-down медальоны (`unit_*.jpg`) оставлены как запасной арт.

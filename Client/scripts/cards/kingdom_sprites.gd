@@ -16,21 +16,27 @@ const RANK_PATHS := {
 }
 
 const UNIT_PATHS := {
-	"yellow": "res://assets/sprites/units/unit_yellow.jpg",
-	"green": "res://assets/sprites/units/unit_green.jpg",
-	"blue": "res://assets/sprites/units/unit_blue.jpg",
-	"red": "res://assets/sprites/units/unit_red.jpg",
+	"yellow": "res://assets/sprites/units/unit_yellow_pixel.png",
+	"green": "res://assets/sprites/units/unit_green_pixel.png",
+	"blue": "res://assets/sprites/units/unit_blue_pixel.png",
+	"red": "res://assets/sprites/units/unit_red_pixel.png",
 }
 
 const CARD_BACK := "res://assets/sprites/ui/card_back.jpg"
-const CANDLE := "res://assets/sprites/ui/ui_candle.jpg"
+const HOURGLASS := "res://assets/sprites/ui/ui_hourglass.jpg"
 const DECK := "res://assets/sprites/ui/ui_deck.jpg"
 const FIELD_COURT := "res://assets/sprites/field/field_court_topdown.jpg"
-const GATE := "res://assets/sprites/field/gate_portal.jpg"
+const FIELD_LANES := "res://assets/sprites/field/field_lanes_pixel.jpg"
+const GATE := "res://assets/sprites/field/gate_portal_pixel.png"
+const WALL_HOME := "res://assets/sprites/field/wall_home_pixel.png"
+const WALL_ENEMY := "res://assets/sprites/field/wall_enemy_pixel.png"
 const TOWER_HOME := "res://assets/sprites/field/wall_tower_home.jpg"
 const TOWER_ENEMY := "res://assets/sprites/field/wall_tower_enemy.jpg"
 
 static var _cache: Dictionary = {}
+
+static func clear_cache() -> void:
+	_cache.clear()
 
 static func tex(path: String) -> Texture2D:
 	if path.is_empty():
