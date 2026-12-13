@@ -230,9 +230,12 @@ export class FieldScene {
 
   _worldPos(sx, sy) {
     // Remap so local home is near camera (negative Z).
-    const depth = this.localPlayer === 1 ? sx - this.minX : this.maxX - sx;
+    const span = this.maxX - this.minX;
+    let depth = this.localPlayer === 1 ? sx - this.minX : this.maxX - sx;
+    // Keep marchers out of the curtain-wall meshes at both ends
+    depth = Math.min(Math.max(depth, 0.55), span - 0.55);
     const lane = sy + this._roadOffset(depth);
-    return new THREE.Vector3(lane, 0, depth);
+    return new THREE.Vector3(lane, 0.02, depth);
   }
 
   _tickActors(dt) {
@@ -709,21 +712,22 @@ export class FieldScene {
   _placeBalconyKing(isHome, balconyZ, seatY) {
     const color = isHome ? 'red' : 'blue';
     try {
+      // Seated throne for both; home faces the camera so the crown reads immediately
       const king = new UnitActor('throne', color, isHome ? 1 : 2, { seated: true });
       king.setMoving(false);
-      king.root.scale.setScalar(0.055);
-      king.root.position.set(0, seatY, balconyZ);
-      // Face the yard so silhouette reads from the match camera
-      king.root.rotation.y = isHome ? 0 : Math.PI;
+      king.root.scale.setScalar(isHome ? 0.07 : 0.055);
+      king.root.position.set(isHome ? 0.15 : 0, seatY, balconyZ);
+      // Home: face camera (−Z). Enemy: face the yard (−Z from their wall = toward us).
+      king.root.rotation.y = Math.PI;
       this.kingRoot.add(king.root);
       this._balconyKings.push(king);
     } catch (err) {
       console.error('balcony king failed', err);
       const fallback = new THREE.Mesh(
-        new THREE.BoxGeometry(0.85, 1.4, 0.85),
+        new THREE.BoxGeometry(1.0, 1.6, 1.0),
         new THREE.MeshLambertMaterial({ color: isHome ? 0xff2244 : 0x2266ff }),
       );
-      fallback.position.set(0, seatY + 0.7, balconyZ);
+      fallback.position.set(0, seatY + 0.8, balconyZ);
       this.kingRoot.add(fallback);
     }
   }
@@ -766,10 +770,10 @@ export class FieldScene {
 
   _fitCamera() {
     const depth = this.maxX - this.minX;
-    const midZ = depth * 0.48;
-    // Pull back enough to see home balcony king + cliff edge + far ridge
-    this.camera.position.set(0, 11.5, -9.8);
-    this.camera.lookAt(0, 1.4, midZ * 0.5);
+    const midZ = depth * 0.5;
+    // High enough to clear home towers; look past the balcony into the yard
+    this.camera.position.set(0, 12.5, -11.2);
+    this.camera.lookAt(0, 1.6, midZ * 0.42);
     if (this.sun) {
       this.sun.target.position.set(0, 0, midZ);
       this.scene.add(this.sun.target);
