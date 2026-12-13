@@ -410,105 +410,130 @@ export class FieldScene {
     this._addRockScatter(depth, width);
   }
 
-  /** Thick plateau + slopes so the yard sits in a valley, not mid-air. */
+  /** Thick earth plateau with visible cliff sides — field is carved into ground. */
   _addGroundMass(depth, width) {
-    const grassMat = new THREE.MeshLambertMaterial({ color: 0x4f9a3a });
-    const dirtMat = new THREE.MeshLambertMaterial({ color: 0x7a5530 });
-    const darkDirt = new THREE.MeshLambertMaterial({ color: 0x5a3a20 });
+    const topGrass = new THREE.MeshLambertMaterial({ color: 0x4a8c36 });
+    const midDirt = new THREE.MeshLambertMaterial({ color: 0x8a5a32 });
+    const deepRock = new THREE.MeshLambertMaterial({ color: 0x4a4038 });
+    const sandYard = new THREE.MeshLambertMaterial({ color: 0x9a6e3e });
 
-    // Deep earth slab under everything
-    const crust = new THREE.Mesh(
-      new THREE.BoxGeometry(width + 22, 3.2, depth + 22),
-      darkDirt,
+    // Visible cliff thickness under the yard (reads from camera angle)
+    const cliff = new THREE.Mesh(
+      new THREE.BoxGeometry(width + 10, 2.4, depth + 8),
+      midDirt,
     );
-    crust.position.set(0, -1.75, depth / 2);
-    crust.receiveShadow = true;
-    this.fieldRoot.add(crust);
+    cliff.position.set(0, -1.35, depth / 2);
+    cliff.castShadow = true;
+    cliff.receiveShadow = true;
+    this.fieldRoot.add(cliff);
 
-    // Valley floor grass
-    const floor = new THREE.Mesh(
-      new THREE.BoxGeometry(width + 8, 0.45, depth + 6),
-      grassMat,
+    // Deeper bedrock shelf
+    const bed = new THREE.Mesh(
+      new THREE.BoxGeometry(width + 16, 2.8, depth + 14),
+      deepRock,
     );
-    floor.position.set(0, -0.2, depth / 2);
-    floor.receiveShadow = true;
-    floor.castShadow = true;
-    this.fieldRoot.add(floor);
+    bed.position.set(0, -3.2, depth / 2);
+    bed.receiveShadow = true;
+    this.fieldRoot.add(bed);
 
-    // Packed earth under roads
+    // Grass rim around courtyard
+    const rim = new THREE.Mesh(
+      new THREE.BoxGeometry(width + 7, 0.35, depth + 5),
+      topGrass,
+    );
+    rim.position.set(0, -0.12, depth / 2);
+    rim.receiveShadow = true;
+    this.fieldRoot.add(rim);
+
+    // Packed dirt courtyard
     const yard = new THREE.Mesh(
-      new THREE.BoxGeometry(width + 2.4, 0.16, depth + 1.4),
-      dirtMat,
+      new THREE.BoxGeometry(width + 2.2, 0.2, depth + 1.2),
+      sandYard,
     );
-    yard.position.set(0, -0.01, depth / 2);
+    yard.position.set(0, 0.02, depth / 2);
     yard.receiveShadow = true;
     this.fieldRoot.add(yard);
 
-    // Soft berms / slopes at the sides of the valley
-    const bermMat = new THREE.MeshLambertMaterial({ color: 0x5a8a38 });
+    // Stepped dirt shelves on left/right so the cliff edge is obvious
     for (const side of [-1, 1]) {
-      for (let i = 0; i < 5; i++) {
-        const berm = new THREE.Mesh(
-          new THREE.BoxGeometry(2.2 + (i % 2) * 0.6, 0.7 + i * 0.15, depth * 0.22),
-          bermMat,
+      for (let step = 0; step < 4; step++) {
+        const shelf = new THREE.Mesh(
+          new THREE.BoxGeometry(1.8, 0.55, depth + 2 - step * 0.4),
+          step % 2 === 0 ? midDirt : deepRock,
         );
-        berm.position.set(
-          side * (width * 0.5 + 2.2 + i * 0.9),
-          0.1 + i * 0.12,
-          depth * (0.15 + i * 0.18),
+        shelf.position.set(
+          side * (width * 0.5 + 1.4 + step * 1.5),
+          -0.55 - step * 0.45,
+          depth / 2,
         );
-        berm.rotation.z = side * -0.18;
-        berm.castShadow = true;
-        berm.receiveShadow = true;
-        this.fieldRoot.add(berm);
+        shelf.castShadow = true;
+        shelf.receiveShadow = true;
+        this.fieldRoot.add(shelf);
       }
     }
+
+    // Near cliff under the camera — thick earth lip so the yard is not a paper slab
+    const nearCliff = new THREE.Mesh(
+      new THREE.BoxGeometry(width + 12, 2.8, 3.2),
+      midDirt,
+    );
+    nearCliff.position.set(0, -1.5, -1.6);
+    nearCliff.castShadow = true;
+    nearCliff.receiveShadow = true;
+    this.fieldRoot.add(nearCliff);
+    const nearGrass = new THREE.Mesh(
+      new THREE.BoxGeometry(width + 10, 0.35, 2.4),
+      topGrass,
+    );
+    nearGrass.position.set(0, -0.05, -1.2);
+    this.fieldRoot.add(nearGrass);
   }
 
-  /** Ring of rocky / grassy mountains around the valley. */
+  /**
+   * Side ridges + rear range as stacked rock shelves (not green cones).
+   * Framed like a courtyard cut into hills.
+   */
   _addMountains(depth, width) {
-    const grass = new THREE.MeshLambertMaterial({ color: 0x3d7a2e });
-    const rock = new THREE.MeshLambertMaterial({ color: 0x6a6e78 });
-    const rockDark = new THREE.MeshLambertMaterial({ color: 0x4a4e58 });
-    const snow = new THREE.MeshLambertMaterial({ color: 0xe8f0f8 });
-    const clay = new THREE.MeshLambertMaterial({ color: 0x8a6a48 });
+    const rock = new THREE.MeshLambertMaterial({ color: 0x6e727c });
+    const rockDark = new THREE.MeshLambertMaterial({ color: 0x4c5058 });
+    const rockLite = new THREE.MeshLambertMaterial({ color: 0x8a8e96 });
+    const moss = new THREE.MeshLambertMaterial({ color: 0x4a6a38 });
+    const snow = new THREE.MeshLambertMaterial({ color: 0xeef2f6 });
 
-    const peaks = [
-      { x: -11, z: depth * 0.2, h: 5.5, r: 3.2, mat: rock },
-      { x: -13, z: depth * 0.55, h: 7.2, r: 3.8, mat: rockDark, snow: true },
-      { x: -10, z: depth * 0.9, h: 4.8, r: 2.8, mat: grass },
-      { x: 11, z: depth * 0.15, h: 4.5, r: 2.6, mat: clay },
-      { x: 13, z: depth * 0.5, h: 6.8, r: 3.5, mat: rock, snow: true },
-      { x: 12, z: depth * 0.85, h: 5.2, r: 3.0, mat: grass },
-      { x: -6, z: depth + 6, h: 5.0, r: 3.4, mat: rock },
-      { x: 2, z: depth + 7, h: 6.5, r: 4.0, mat: rockDark, snow: true },
-      { x: 7, z: depth + 5.5, h: 4.2, r: 2.8, mat: grass },
-      { x: -4, z: -5, h: 3.8, r: 2.5, mat: clay },
-      { x: 5, z: -5.5, h: 4.6, r: 3.0, mat: rock },
-      { x: 0, z: -7, h: 5.5, r: 3.6, mat: grass },
-    ];
+    const ridge = (x, z, w, h, d, mat) => {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+      m.position.set(x, h * 0.5 - 0.35, z);
+      m.castShadow = true;
+      m.receiveShadow = true;
+      this.fieldRoot.add(m);
+      return m;
+    };
 
-    for (const p of peaks) {
-      const body = new THREE.Mesh(new THREE.ConeGeometry(p.r, p.h, 5 + (Math.abs(p.x) % 3)), p.mat);
-      body.position.set(p.x, p.h * 0.35 - 0.8, p.z);
-      body.castShadow = true;
-      body.receiveShadow = true;
-      this.fieldRoot.add(body);
-      // Chunky foothill
-      const foot = new THREE.Mesh(
-        new THREE.BoxGeometry(p.r * 1.6, p.h * 0.25, p.r * 1.4),
-        grass,
-      );
-      foot.position.set(p.x + 0.4, 0.1, p.z);
-      foot.rotation.y = p.x * 0.1;
-      foot.castShadow = true;
-      this.fieldRoot.add(foot);
-      if (p.snow) {
-        const cap = new THREE.Mesh(new THREE.ConeGeometry(p.r * 0.35, p.h * 0.22, 5), snow);
-        cap.position.set(p.x, p.h * 0.35 - 0.8 + p.h * 0.38, p.z);
-        this.fieldRoot.add(cap);
-      }
+    // Left / right valley walls — long rocky ridges
+    for (const side of [-1, 1]) {
+      const baseX = side * (width * 0.5 + 5.5);
+      ridge(baseX, depth * 0.35, 4.5, 3.2, depth * 0.55, rock);
+      ridge(baseX + side * 1.2, depth * 0.7, 3.8, 4.5, depth * 0.45, rockDark);
+      ridge(baseX + side * 0.6, depth * 0.15, 3.2, 2.4, depth * 0.35, rockLite);
+      // Moss patches on lower ledges only
+      ridge(baseX + side * 0.3, depth * 0.5, 2.2, 0.7, 2.5, moss);
+      // Peak blocks
+      ridge(baseX + side * 1.5, depth * 0.55, 2.0, 2.2, 2.0, rockDark);
+      const tip = ridge(baseX + side * 1.5, depth * 0.55, 1.1, 1.1, 1.1, snow);
+      tip.position.y += 1.4;
     }
+
+    // Far ridge behind enemy castle
+    ridge(0, depth + 5.5, 14, 3.5, 4, rock);
+    ridge(-4, depth + 6.5, 5, 5.2, 3.2, rockDark);
+    ridge(4.5, depth + 6.2, 4.5, 4.4, 3.0, rockLite);
+    ridge(0, depth + 7.2, 3.2, 2.4, 2.2, snow);
+
+    // Near shoulders behind home (visible at screen bottom edges, not blocking balcony)
+    ridge(-7.5, -3.2, 5, 2.8, 3.5, rock);
+    ridge(7.5, -3.0, 5, 3.1, 3.5, rockDark);
+    ridge(-9, -4.5, 3, 4.0, 3, rockLite);
+    ridge(9, -4.2, 3, 3.6, 3, rock);
   }
 
   /** Three winding sandy roads (not straight boxes). */
@@ -562,28 +587,25 @@ export class FieldScene {
   }
 
   _addRockScatter(depth, width) {
+    // Sparse gray boulders only — no green cubes that read as trees
     const rock = new THREE.MeshLambertMaterial({ color: 0x7a7e88 });
-    const moss = new THREE.MeshLambertMaterial({ color: 0x5a7a40 });
+    const rockDark = new THREE.MeshLambertMaterial({ color: 0x555860 });
     const spots = [
-      [-3.4, 2.5],
-      [-3.6, 7],
-      [-3.2, 10],
-      [3.5, 3],
-      [3.3, 6.5],
-      [3.6, 9.2],
-      [-2.8, 4.2],
-      [2.9, 8.1],
+      [-3.5, 2.8],
+      [-3.7, 8.5],
+      [3.6, 4.0],
+      [3.4, 9.0],
     ];
     for (let i = 0; i < spots.length; i++) {
       const [x, z] = spots[i];
       if (z < 1 || z > depth - 1) continue;
-      const s = 0.25 + (i % 3) * 0.12;
+      const s = 0.35 + (i % 2) * 0.15;
       const boulder = new THREE.Mesh(
-        new THREE.BoxGeometry(s, s * 0.7, s * 0.9),
-        i % 2 === 0 ? rock : moss,
+        new THREE.BoxGeometry(s, s * 0.65, s * 0.85),
+        i % 2 === 0 ? rock : rockDark,
       );
-      boulder.position.set(x + this._roadOffset(z) * 0.15, s * 0.25, z);
-      boulder.rotation.set(0.1, i * 0.7, 0.05);
+      boulder.position.set(x, s * 0.28, z);
+      boulder.rotation.set(0.08, i * 0.9, 0.04);
       boulder.castShadow = true;
       this.fieldRoot.add(boulder);
     }
@@ -603,29 +625,31 @@ export class FieldScene {
     });
     const wood = new THREE.MeshLambertMaterial({ color: 0x6a4520 });
 
-    const behind = isHome ? -1 : 1;
+    // Field direction from this wall (+Z from home, -Z from enemy)
+    const toField = isHome ? 1 : -1;
+    const toRear = -toField;
 
-    // Main curtain wall — taller
-    const wall = new THREE.Mesh(new THREE.BoxGeometry(7.6, 1.55, 0.7), stone);
+    // Curtain wall
+    const wall = new THREE.Mesh(new THREE.BoxGeometry(7.6, 1.55, 0.75), stone);
     wall.position.set(0, 0.78, z);
     wall.castShadow = true;
     wall.receiveShadow = true;
     this.fieldRoot.add(wall);
 
-    // Gate openings follow winding road ends at this wall
-    const wallRoadZ = isHome ? 0.2 : this.maxX - this.minX - 0.2;
+    const wallRoadZ = isHome ? 0.25 : this.maxX - this.minX - 0.25;
     for (const gy of this.gateY) {
       const arch = new THREE.Mesh(
-        new THREE.BoxGeometry(0.95, 0.95, 0.4),
+        new THREE.BoxGeometry(0.95, 0.95, 0.45),
         new THREE.MeshLambertMaterial({ color: 0x1a1410 }),
       );
-      arch.position.set(gy + this._roadOffset(wallRoadZ), 0.48, z + behind * -0.15);
+      arch.position.set(gy + this._roadOffset(wallRoadZ), 0.5, z + toField * 0.05);
       this.fieldRoot.add(arch);
     }
 
-    // Battlements
+    // Battlements with center gap for balcony
     for (let i = -3; i <= 3; i++) {
-      const merlon = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.4, 0.7), dark);
+      if (Math.abs(i) <= 1) continue;
+      const merlon = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.38, 0.75), dark);
       merlon.position.set(i * 1.1, 1.75, z);
       merlon.castShadow = true;
       this.fieldRoot.add(merlon);
@@ -633,78 +657,75 @@ export class FieldScene {
 
     // Corner towers
     for (const tx of [-3.6, 3.6]) {
-      const tower = new THREE.Mesh(new THREE.BoxGeometry(1.15, 2.6, 1.15), stone);
-      tower.position.set(tx, 1.3, z + behind * 0.25);
+      const tower = new THREE.Mesh(new THREE.BoxGeometry(1.15, 2.5, 1.15), stone);
+      tower.position.set(tx, 1.25, z);
       tower.castShadow = true;
       this.fieldRoot.add(tower);
-      const cap = new THREE.Mesh(new THREE.ConeGeometry(0.85, 0.85, 4), roof);
-      cap.position.set(tx, 2.95, z + behind * 0.25);
+      const cap = new THREE.Mesh(new THREE.ConeGeometry(0.8, 0.75, 4), roof);
+      cap.position.set(tx, 2.85, z);
       cap.rotation.y = Math.PI / 4;
-      cap.castShadow = true;
       this.fieldRoot.add(cap);
     }
 
-    // Keep + balcony platform facing the field
-    const keepZ = z + behind * 1.35;
-    const keep = new THREE.Mesh(new THREE.BoxGeometry(3.2, 2.4, 1.8), stone);
-    keep.position.set(0, 1.2, keepZ);
-    keep.castShadow = true;
-    this.fieldRoot.add(keep);
-
-    const keepRoof = new THREE.Mesh(new THREE.BoxGeometry(3.5, 0.3, 2.0), roof);
-    keepRoof.position.set(0, 2.5, keepZ);
-    this.fieldRoot.add(keepRoof);
-
-    // Balcony deck toward the battlefield
-    const balconyZ = z + behind * 0.55;
-    const balcony = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.18, 1.1), wood);
-    balcony.position.set(0, 1.85, balconyZ);
+    // Home: balcony on CAMERA side of the wall so the king is unmistakable.
+    // Enemy: balcony on field side (faces the player).
+    const balconyZ = isHome ? z + toRear * 0.85 : z + toField * 0.65;
+    const balconyY = 1.85;
+    const balcony = new THREE.Mesh(new THREE.BoxGeometry(2.8, 0.22, 1.35), wood);
+    balcony.position.set(0, balconyY, balconyZ);
     balcony.castShadow = true;
     balcony.receiveShadow = true;
     this.fieldRoot.add(balcony);
 
-    // Balcony rail
-    const rail = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.35, 0.12), dark);
-    rail.position.set(0, 2.1, balconyZ + behind * -0.45);
+    // Rail toward the battlefield
+    const rail = new THREE.Mesh(new THREE.BoxGeometry(2.8, 0.3, 0.12), dark);
+    rail.position.set(0, balconyY + 0.28, balconyZ + toField * 0.55);
     this.fieldRoot.add(rail);
-    for (const rx of [-1.0, 0, 1.0]) {
-      const post = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.4, 0.1), wood);
-      post.position.set(rx, 2.05, balconyZ + behind * -0.45);
+
+    // Open canopy posts only — no roof slab hiding the king
+    for (const rx of [-1.15, 1.15]) {
+      const post = new THREE.Mesh(new THREE.BoxGeometry(0.12, 1.1, 0.12), wood);
+      post.position.set(rx, balconyY + 0.7, balconyZ);
       this.fieldRoot.add(post);
     }
-
-    // Canopy over balcony
-    const canopy = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.12, 1.3), roof);
-    canopy.position.set(0, 2.85, balconyZ);
-    this.fieldRoot.add(canopy);
 
     // Banner
     const bannerMat = new THREE.MeshLambertMaterial({
       color: isHome ? 0xd6453a : 0x3a6fd6,
     });
     const pole = new THREE.Mesh(
-      new THREE.BoxGeometry(0.1, 1.8, 0.1),
+      new THREE.BoxGeometry(0.1, 1.5, 0.1),
       new THREE.MeshLambertMaterial({ color: 0x6a4a28 }),
     );
-    pole.position.set(isHome ? -1.5 : 1.5, 2.2, keepZ);
-    const flag = new THREE.Mesh(new THREE.BoxGeometry(0.85, 0.55, 0.06), bannerMat);
-    flag.position.set(isHome ? -1.05 : 1.05, 2.85, keepZ);
+    pole.position.set(isHome ? -2.5 : 2.5, 2.3, z);
+    const flag = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.5, 0.06), bannerMat);
+    flag.position.set(isHome ? -2.05 : 2.05, 2.9, z);
     this.fieldRoot.add(pole, flag);
     this._decorSpin.push({ rot: flag.rotation, speed: isHome ? 0.45 : -0.4 });
 
-    // King on balcony — faces the field
-    this._placeBalconyKing(isHome, balconyZ, 1.93);
+    this._placeBalconyKing(isHome, balconyZ, balconyY + 0.12);
   }
 
   _placeBalconyKing(isHome, balconyZ, seatY) {
     const color = isHome ? 'red' : 'blue';
-    const king = new UnitActor('throne', color, isHome ? 1 : 2, { seated: true });
-    king.setMoving(false);
-    king.root.position.set(0, seatY, balconyZ);
-    // Face the battlefield center
-    king.root.rotation.y = isHome ? 0 : Math.PI;
-    this.kingRoot.add(king.root);
-    this._balconyKings.push(king);
+    try {
+      const king = new UnitActor('throne', color, isHome ? 1 : 2, { seated: true });
+      king.setMoving(false);
+      king.root.scale.setScalar(0.055);
+      king.root.position.set(0, seatY, balconyZ);
+      // Face the yard so silhouette reads from the match camera
+      king.root.rotation.y = isHome ? 0 : Math.PI;
+      this.kingRoot.add(king.root);
+      this._balconyKings.push(king);
+    } catch (err) {
+      console.error('balcony king failed', err);
+      const fallback = new THREE.Mesh(
+        new THREE.BoxGeometry(0.85, 1.4, 0.85),
+        new THREE.MeshLambertMaterial({ color: isHome ? 0xff2244 : 0x2266ff }),
+      );
+      fallback.position.set(0, seatY + 0.7, balconyZ);
+      this.kingRoot.add(fallback);
+    }
   }
 
   _addGate(y, z, isHome) {
@@ -745,10 +766,10 @@ export class FieldScene {
 
   _fitCamera() {
     const depth = this.maxX - this.minX;
-    const midZ = depth * 0.42;
-    // Low orbit: valley + mountains + balcony + midfield units
-    this.camera.position.set(0.8, 6.8, -5.8);
-    this.camera.lookAt(0, 1.35, midZ * 0.5);
+    const midZ = depth * 0.48;
+    // Pull back enough to see home balcony king + cliff edge + far ridge
+    this.camera.position.set(0, 11.5, -9.8);
+    this.camera.lookAt(0, 1.4, midZ * 0.5);
     if (this.sun) {
       this.sun.target.position.set(0, 0, midZ);
       this.scene.add(this.sun.target);
