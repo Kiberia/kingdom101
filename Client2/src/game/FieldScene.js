@@ -676,22 +676,21 @@ export class FieldScene {
       this.fieldRoot.add(cap);
     }
 
-    // Home: balcony on CAMERA side of the wall so the king is unmistakable.
-    // Enemy: balcony on field side (faces the player).
-    const balconyZ = isHome ? z + toRear * 1.15 : z + toField * 0.7;
-    const balconyY = 2.05;
+    // Both balconies face the yard (toward midfield) so both kings read from the match camera.
+    const balconyZ = z + toField * 1.1;
+    const balconyY = isHome ? 2.05 : 2.35;
     const balcony = new THREE.Mesh(new THREE.BoxGeometry(3.0, 0.24, 1.6), wood);
     balcony.position.set(0, balconyY, balconyZ);
     balcony.castShadow = true;
     balcony.receiveShadow = true;
     this.fieldRoot.add(balcony);
 
-    // Gold dais under the throne — reads even if the figure is small
+    // Unlit gold dais — always bright, even far away
     const dais = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.55, 0.65, 0.18, 8),
-      new THREE.MeshLambertMaterial({ color: 0xe8c040 }),
+      new THREE.CylinderGeometry(0.7, 0.8, 0.22, 10),
+      new THREE.MeshBasicMaterial({ color: 0xffd24a }),
     );
-    dais.position.set(0, balconyY + 0.2, balconyZ);
+    dais.position.set(0, balconyY + 0.22, balconyZ);
     this.fieldRoot.add(dais);
 
     // Rail toward the battlefield
@@ -728,19 +727,20 @@ export class FieldScene {
     try {
       const king = new UnitActor('throne', color, isHome ? 1 : 2, { seated: true });
       king.setMoving(false);
-      king.root.scale.setScalar(isHome ? 0.08 : 0.06);
+      // Enemy is farther — scale up so he still reads
+      king.root.scale.setScalar(isHome ? 0.085 : 0.1);
       king.root.position.set(0, seatY, balconyZ);
-      // Face the camera (−Z) so crown/face read in the match view
-      king.root.rotation.y = Math.PI;
+      // Face midfield / camera: home faces +Z into the yard, enemy faces −Z toward us
+      king.root.rotation.y = isHome ? 0 : Math.PI;
       this.kingRoot.add(king.root);
       this._balconyKings.push(king);
     } catch (err) {
       console.error('balcony king failed', err);
       const fallback = new THREE.Mesh(
-        new THREE.BoxGeometry(1.0, 1.6, 1.0),
-        new THREE.MeshLambertMaterial({ color: isHome ? 0xff2244 : 0x2266ff }),
+        new THREE.BoxGeometry(1.2, 1.8, 1.2),
+        new THREE.MeshBasicMaterial({ color: isHome ? 0xff2244 : 0x4488ff }),
       );
-      fallback.position.set(0, seatY + 0.8, balconyZ);
+      fallback.position.set(0, seatY + 0.9, balconyZ);
       this.kingRoot.add(fallback);
     }
   }
