@@ -16,3 +16,10 @@ const app = new GameApp({ canvas, hudRoot, menuRoot });
 app.start();
 
 window.addEventListener('beforeunload', () => app.dispose());
+
+// HMR alone leaves the old FieldScene/units alive — force a full reload.
+if (import.meta.hot) {
+  import.meta.hot.accept(() => {
+    location.reload();
+  });
+}

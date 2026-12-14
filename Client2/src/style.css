@@ -176,10 +176,19 @@ body,
 
 .brand-sub {
   margin-top: 0.35rem;
-  margin-bottom: 1.2rem;
+  margin-bottom: 0.35rem;
   color: #f0d8a8;
   font-weight: 700;
   font-size: 0.95rem;
+}
+
+.build-stamp {
+  margin-bottom: 1.1rem;
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  color: #9ad06a;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
 
 .menu-form {
