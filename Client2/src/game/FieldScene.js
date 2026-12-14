@@ -446,95 +446,106 @@ export class FieldScene {
     this._addRockScatter(depth, width);
   }
 
-  /** Thick earth plateau with visible cliff sides — field is carved into ground. */
+  /** Place one axis-aligned voxel block (world coords, y = center). */
+  _vox(x, y, z, sx, sy, sz, mat, { cast = true, receive = true } = {}) {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(sx, sy, sz), mat);
+    m.position.set(x, y, z);
+    m.castShadow = cast;
+    m.receiveShadow = receive;
+    this.fieldRoot.add(m);
+    return m;
+  }
+
+  /** Thick voxel earth plateau — courtyard cut into a blocky cliff shelf. */
   _addGroundMass(depth, width) {
     const topGrass = new THREE.MeshLambertMaterial({ color: 0x4a8c36 });
+    const grassDark = new THREE.MeshLambertMaterial({ color: 0x3a7428 });
     const midDirt = new THREE.MeshLambertMaterial({ color: 0x8a5a32 });
+    const dirtDark = new THREE.MeshLambertMaterial({ color: 0x6e4624 });
     const deepRock = new THREE.MeshLambertMaterial({ color: 0x4a4038 });
     const sandYard = new THREE.MeshLambertMaterial({ color: 0x9a6e3e });
+    const sandLite = new THREE.MeshLambertMaterial({ color: 0xb8864a });
 
-    // Visible cliff thickness under the yard (reads from camera angle)
-    const cliff = new THREE.Mesh(
-      new THREE.BoxGeometry(width + 10, 2.4, depth + 8),
-      midDirt,
-    );
-    cliff.position.set(0, -1.35, depth / 2);
-    cliff.castShadow = true;
-    cliff.receiveShadow = true;
-    this.fieldRoot.add(cliff);
+    const cell = 0.55;
+    const halfW = (width + 2.2) * 0.5;
+    const z0 = -0.4;
+    const z1 = depth + 0.4;
 
-    // Deeper bedrock shelf
-    const bed = new THREE.Mesh(
-      new THREE.BoxGeometry(width + 16, 2.8, depth + 14),
-      deepRock,
-    );
-    bed.position.set(0, -3.2, depth / 2);
-    bed.receiveShadow = true;
-    this.fieldRoot.add(bed);
-
-    // Grass rim around courtyard
-    const rim = new THREE.Mesh(
-      new THREE.BoxGeometry(width + 7, 0.35, depth + 5),
-      topGrass,
-    );
-    rim.position.set(0, -0.12, depth / 2);
-    rim.receiveShadow = true;
-    this.fieldRoot.add(rim);
-
-    // Packed dirt courtyard
-    const yard = new THREE.Mesh(
-      new THREE.BoxGeometry(width + 2.2, 0.2, depth + 1.2),
-      sandYard,
-    );
-    yard.position.set(0, 0.02, depth / 2);
-    yard.receiveShadow = true;
-    this.fieldRoot.add(yard);
-
-    // Stepped dirt shelves on left/right so the cliff edge is obvious
-    for (const side of [-1, 1]) {
-      for (let step = 0; step < 4; step++) {
-        const shelf = new THREE.Mesh(
-          new THREE.BoxGeometry(1.8, 0.55, depth + 2 - step * 0.4),
-          step % 2 === 0 ? midDirt : deepRock,
-        );
-        shelf.position.set(
-          side * (width * 0.5 + 1.4 + step * 1.5),
-          -0.55 - step * 0.45,
-          depth / 2,
-        );
-        shelf.castShadow = true;
-        shelf.receiveShadow = true;
-        this.fieldRoot.add(shelf);
+    // Voxel dirt courtyard tiles
+    for (let x = -halfW; x < halfW - 0.01; x += cell) {
+      for (let z = z0; z < z1 - 0.01; z += cell) {
+        const cx = x + cell * 0.5;
+        const cz = z + cell * 0.5;
+        const checker = (Math.floor(x / cell) + Math.floor(z / cell)) & 1;
+        this._vox(cx, 0.04, cz, cell * 0.98, 0.1, cell * 0.98, checker ? sandYard : sandLite, {
+          cast: false,
+        });
       }
     }
 
-    // Near cliff under the camera — thick earth lip so the yard is not a paper slab
-    const nearCliff = new THREE.Mesh(
-      new THREE.BoxGeometry(width + 14, 4.2, 5.5),
-      midDirt,
-    );
-    nearCliff.position.set(0, -2.2, -2.8);
-    nearCliff.castShadow = true;
-    nearCliff.receiveShadow = true;
-    this.fieldRoot.add(nearCliff);
-    const nearRock = new THREE.Mesh(
-      new THREE.BoxGeometry(width + 16, 3.5, 4.0),
-      deepRock,
-    );
-    nearRock.position.set(0, -4.0, -4.0);
-    this.fieldRoot.add(nearRock);
-    const nearGrass = new THREE.Mesh(
-      new THREE.BoxGeometry(width + 12, 0.4, 3.5),
-      topGrass,
-    );
-    nearGrass.position.set(0, -0.05, -2.0);
-    this.fieldRoot.add(nearGrass);
+    // Grass rim as voxel ring around yard
+    const rimHalf = (width + 7) * 0.5;
+    for (let x = -rimHalf; x < rimHalf - 0.01; x += cell) {
+      for (let z = -2.2; z < depth + 2.4; z += cell) {
+        const inYard = Math.abs(x) < halfW && z > z0 && z < z1;
+        if (inYard) continue;
+        const cx = x + cell * 0.5;
+        const cz = z + cell * 0.5;
+        const checker = (Math.floor(x / cell) + Math.floor(z / cell)) & 1;
+        this._vox(cx, -0.02, cz, cell * 0.98, 0.16, cell * 0.98, checker ? topGrass : grassDark, {
+          cast: false,
+        });
+      }
+    }
+
+    // Cliff faces: stacked dirt/rock voxels on sides
+    for (const side of [-1, 1]) {
+      for (let step = 0; step < 5; step++) {
+        const layers = 3 + step;
+        for (let L = 0; L < layers; L++) {
+          const sx = 1.1 + (step % 2) * 0.35;
+          const sz = depth + 1.5 - step * 0.35;
+          this._vox(
+            side * (width * 0.5 + 1.1 + step * 1.15),
+            -0.35 - L * 0.55,
+            depth / 2,
+            sx,
+            0.5,
+            sz,
+            L % 2 === 0 ? midDirt : deepRock,
+          );
+        }
+      }
+    }
+
+    // Near cliff under camera — chunky earth steps
+    for (let row = 0; row < 4; row++) {
+      for (let col = -6; col <= 6; col++) {
+        const h = 1.2 + row * 0.85 + ((col + row) & 1) * 0.25;
+        this._vox(
+          col * 1.15,
+          -h * 0.5 - 0.1,
+          -1.4 - row * 1.15,
+          1.05,
+          h,
+          1.05,
+          row % 2 === 0 ? midDirt : dirtDark,
+        );
+        if (row === 0) {
+          this._vox(col * 1.15, 0.02, -1.4, 1.05, 0.14, 1.05, topGrass, { cast: false });
+        }
+      }
+    }
+
+    // Deep bedrock shelf (coarse voxels)
+    for (let x = -8; x <= 8; x += 2) {
+      for (let z = -3; z <= depth + 4; z += 2) {
+        this._vox(x, -3.4, z, 1.9, 1.6, 1.9, deepRock, { cast: false });
+      }
+    }
   }
 
-  /**
-   * Side ridges + rear range as stacked rock shelves (not green cones).
-   * Framed like a courtyard cut into hills.
-   */
+  /** Side ridges as stacked rock voxels (not smooth mega-boxes / cones). */
   _addMountains(depth, width) {
     const rock = new THREE.MeshLambertMaterial({ color: 0x6e727c });
     const rockDark = new THREE.MeshLambertMaterial({ color: 0x4c5058 });
@@ -542,88 +553,122 @@ export class FieldScene {
     const moss = new THREE.MeshLambertMaterial({ color: 0x4a6a38 });
     const snow = new THREE.MeshLambertMaterial({ color: 0xeef2f6 });
 
-    const ridge = (x, z, w, h, d, mat) => {
-      const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
-      m.position.set(x, h * 0.5 - 0.35, z);
-      m.castShadow = true;
-      m.receiveShadow = true;
-      this.fieldRoot.add(m);
-      return m;
+    const pile = (ox, oz, cols, rows, baseH, mats) => {
+      for (let ix = 0; ix < cols; ix++) {
+        for (let iz = 0; iz < rows; iz++) {
+          const edge = ix === 0 || iz === 0 || ix === cols - 1 || iz === rows - 1;
+          const hBlocks = Math.max(
+            1,
+            Math.round(baseH - (edge ? 1 : 0) - ((ix + iz) % 3 === 0 ? 1 : 0)),
+          );
+          for (let iy = 0; iy < hBlocks; iy++) {
+            const mat =
+              iy === hBlocks - 1 && hBlocks >= 4
+                ? snow
+                : iy === 0 && !edge
+                  ? moss
+                  : mats[(ix + iz + iy) % mats.length];
+            this._vox(
+              ox + (ix - (cols - 1) * 0.5) * 0.95,
+              0.35 + iy * 0.9,
+              oz + (iz - (rows - 1) * 0.5) * 0.95,
+              0.9,
+              0.88,
+              0.9,
+              mat,
+            );
+          }
+        }
+      }
     };
 
-    // Left / right valley walls — long rocky ridges
+    const mats = [rock, rockDark, rockLite];
     for (const side of [-1, 1]) {
-      const baseX = side * (width * 0.5 + 5.5);
-      ridge(baseX, depth * 0.35, 4.5, 3.2, depth * 0.55, rock);
-      ridge(baseX + side * 1.2, depth * 0.7, 3.8, 4.5, depth * 0.45, rockDark);
-      ridge(baseX + side * 0.6, depth * 0.15, 3.2, 2.4, depth * 0.35, rockLite);
-      // Moss patches on lower ledges only
-      ridge(baseX + side * 0.3, depth * 0.5, 2.2, 0.7, 2.5, moss);
-      // Peak blocks
-      ridge(baseX + side * 1.5, depth * 0.55, 2.0, 2.2, 2.0, rockDark);
-      const tip = ridge(baseX + side * 1.5, depth * 0.55, 1.1, 1.1, 1.1, snow);
-      tip.position.y += 1.4;
+      const baseX = side * (width * 0.5 + 5.2);
+      pile(baseX, depth * 0.3, 4, 5, 4, mats);
+      pile(baseX + side * 1.4, depth * 0.65, 3, 4, 5, mats);
+      pile(baseX + side * 0.5, depth * 0.12, 3, 3, 3, mats);
     }
 
-    // Far ridge behind enemy castle
-    ridge(0, depth + 5.5, 14, 3.5, 4, rock);
-    ridge(-4, depth + 6.5, 5, 5.2, 3.2, rockDark);
-    ridge(4.5, depth + 6.2, 4.5, 4.4, 3.0, rockLite);
-    ridge(0, depth + 7.2, 3.2, 2.4, 2.2, snow);
+    pile(0, depth + 5.2, 8, 3, 4, mats);
+    pile(-4.2, depth + 6.0, 4, 3, 5, mats);
+    pile(4.5, depth + 5.8, 4, 3, 4, mats);
 
-    // Near shoulders behind home (visible at screen bottom edges, not blocking balcony)
-    ridge(-7.5, -3.2, 5, 2.8, 3.5, rock);
-    ridge(7.5, -3.0, 5, 3.1, 3.5, rockDark);
-    ridge(-9, -4.5, 3, 4.0, 3, rockLite);
-    ridge(9, -4.2, 3, 3.6, 3, rock);
+    pile(-7.2, -3.0, 4, 3, 3, mats);
+    pile(7.2, -2.8, 4, 3, 3, mats);
   }
 
-  /** Three winding sandy roads (not straight boxes). */
+  /**
+   * Flat winding sandy roads as voxel tiles (NO TubeGeometry — that read as tunnels).
+   * Centerline matches `_roadOffset` / `_worldPos` so units stay on the path.
+   */
   _addWindingRoads(depth) {
     const sand = new THREE.MeshLambertMaterial({ color: 0xe8c078 });
-    const edge = new THREE.MeshLambertMaterial({ color: 0xc49848 });
-    const grit = new THREE.MeshLambertMaterial({ color: 0xd4a85a });
+    const sandMid = new THREE.MeshLambertMaterial({ color: 0xd4a85a });
+    const edge = new THREE.MeshLambertMaterial({ color: 0xb88840 });
+    const curb = new THREE.MeshLambertMaterial({ color: 0x8a6a38 });
+
+    const tileLen = 0.42;
+    const roadW = 1.05;
 
     for (let li = 0; li < this.gateY.length; li++) {
       const gy = this.gateY[li];
-      const points = [];
-      const segs = 32;
-      for (let i = 0; i <= segs; i++) {
-        const t = i / segs;
-        const z = t * depth;
-        // Keep centerline in sync with unit _worldPos weave; vary radius only
-        const x = gy + this._roadOffset(z);
-        points.push(new THREE.Vector3(x, 0.07, z));
-      }
-      const curve = new THREE.CatmullRomCurve3(points);
+      const segs = Math.max(28, Math.ceil(depth / tileLen));
 
-      // Variable-width look: overlapping tubes with slight radius changes
-      const radii = [0.52, 0.64, 0.48];
-      for (let r = 0; r < radii.length; r++) {
-        const mat = r === 1 ? edge : r === 2 ? grit : sand;
-        const tube = new THREE.Mesh(
-          new THREE.TubeGeometry(curve, segs * 2, radii[r], 7, false),
-          mat,
-        );
-        tube.position.y = r === 1 ? -0.025 : 0;
-        tube.receiveShadow = true;
-        this.fieldRoot.add(tube);
-      }
+      for (let i = 0; i < segs; i++) {
+        const t0 = i / segs;
+        const t1 = (i + 1) / segs;
+        const z0 = t0 * depth;
+        const z1 = t1 * depth;
+        const z = (z0 + z1) * 0.5;
+        const x0 = gy + this._roadOffset(z0);
+        const x1 = gy + this._roadOffset(z1);
+        const x = (x0 + x1) * 0.5;
+        const dx = x1 - x0;
+        const dz = z1 - z0;
+        const len = Math.hypot(dx, dz) || tileLen;
+        const ang = Math.atan2(dx, dz);
 
-      // Shoulder stones / worn patches along the bend
-      for (let i = 2; i < segs; i += 2) {
-        const p = curve.getPoint(i / segs);
-        const tangent = curve.getTangent(i / segs);
-        const side = new THREE.Vector3(-tangent.z, 0, tangent.x).normalize();
-        const patch = new THREE.Mesh(
-          new THREE.BoxGeometry(0.45 + (i % 3) * 0.2, 0.06, 0.55 + (i % 2) * 0.2),
-          i % 2 === 0 ? grit : sand,
+        // Flat road bed — thin box, not a tube
+        const bed = new THREE.Mesh(
+          new THREE.BoxGeometry(roadW, 0.07, len * 1.08),
+          (i + li) % 2 === 0 ? sand : sandMid,
         );
-        const s = ((i % 2) * 2 - 1) * (0.7 + (i % 3) * 0.08);
-        patch.position.set(p.x + side.x * s, 0.05, p.z + side.z * s);
-        patch.rotation.y = Math.atan2(tangent.x, tangent.z) + (i % 2) * 0.4;
-        patch.receiveShadow = true;
-        this.fieldRoot.add(patch);
+        bed.position.set(x, 0.055, z);
+        bed.rotation.y = ang;
+        bed.receiveShadow = true;
+        bed.castShadow = false;
+        this.fieldRoot.add(bed);
+
+        // Voxel curb stones along both shoulders
+        for (const side of [-1, 1]) {
+          const ox = side * (roadW * 0.52) * Math.cos(ang);
+          const oz = side * (roadW * 0.52) * -Math.sin(ang);
+          const curbMesh = new THREE.Mesh(
+            new THREE.BoxGeometry(0.18, 0.1, len * 0.95),
+            i % 3 === 0 ? curb : edge,
+          );
+          curbMesh.position.set(x + ox, 0.08, z + oz);
+          curbMesh.rotation.y = ang;
+          curbMesh.receiveShadow = true;
+          this.fieldRoot.add(curbMesh);
+        }
+
+        if (i % 4 === 2) {
+          const grit = new THREE.Mesh(
+            new THREE.BoxGeometry(0.32, 0.05, 0.32),
+            edge,
+          );
+          const s = ((i >> 2) & 1) * 2 - 1;
+          grit.position.set(
+            x + s * 0.22 * Math.cos(ang),
+            0.09,
+            z + s * 0.22 * -Math.sin(ang),
+          );
+          grit.rotation.y = ang + 0.3;
+          grit.receiveShadow = true;
+          this.fieldRoot.add(grit);
+        }
       }
     }
   }
@@ -703,10 +748,10 @@ export class FieldScene {
       tower.position.set(tx, 1.25, z);
       tower.castShadow = true;
       this.fieldRoot.add(tower);
-      const cap = new THREE.Mesh(new THREE.ConeGeometry(0.8, 0.75, 4), roof);
-      cap.position.set(tx, 2.85, z);
-      cap.rotation.y = Math.PI / 4;
-      this.fieldRoot.add(cap);
+      // Voxel roof — stacked boxes, not a smooth cone
+      this._vox(tx, 2.7, z, 1.05, 0.35, 1.05, roof);
+      this._vox(tx, 2.95, z, 0.75, 0.3, 0.75, roof);
+      this._vox(tx, 3.15, z, 0.4, 0.28, 0.4, roof);
     }
 
     // Both balconies face the yard (toward midfield) so both kings read from the match camera.
@@ -718,13 +763,16 @@ export class FieldScene {
     balcony.receiveShadow = true;
     this.fieldRoot.add(balcony);
 
-    // Unlit gold dais — always bright, even far away
-    const dais = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.7, 0.8, 0.22, 10),
-      new THREE.MeshBasicMaterial({ color: 0xffd24a }),
-    );
-    dais.position.set(0, balconyY + 0.22, balconyZ);
-    this.fieldRoot.add(dais);
+    // Voxel gold dais — always bright, even far away
+    const daisMat = new THREE.MeshBasicMaterial({ color: 0xffd24a });
+    this._vox(0, balconyY + 0.16, balconyZ, 1.35, 0.16, 1.35, daisMat, {
+      cast: false,
+      receive: false,
+    });
+    this._vox(0, balconyY + 0.28, balconyZ, 1.05, 0.12, 1.05, daisMat, {
+      cast: false,
+      receive: false,
+    });
 
     // Rail toward the battlefield
     const rail = new THREE.Mesh(new THREE.BoxGeometry(3.0, 0.3, 0.12), dark);
@@ -790,13 +838,13 @@ export class FieldScene {
     postL.castShadow = postR.castShadow = beam.castShadow = true;
     this.fieldRoot.add(postL, postR, beam);
 
-    // Pad
-    const pad = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.28, 0.32, 0.06, 10),
-      new THREE.MeshLambertMaterial({ color: isHome ? 0xf0d090 : 0xa0a8c0 }),
-    );
-    pad.position.set(y, 0.05, z + (isHome ? 0.35 : -0.35));
-    this.fieldRoot.add(pad);
+    // Voxel gate pad
+    const padMat = new THREE.MeshLambertMaterial({
+      color: isHome ? 0xf0d090 : 0xa0a8c0,
+    });
+    this._vox(y, 0.05, z + (isHome ? 0.35 : -0.35), 0.55, 0.08, 0.55, padMat, {
+      cast: false,
+    });
   }
 
   _addTorch(x, z) {
@@ -805,12 +853,12 @@ export class FieldScene {
       new THREE.MeshLambertMaterial({ color: 0x5a3a18 }),
     );
     pole.position.set(x, 0.35, z);
-    const flame = new THREE.Mesh(
-      new THREE.ConeGeometry(0.1, 0.22, 6),
-      new THREE.MeshBasicMaterial({ color: 0xffaa33 }),
-    );
+    const flameMat = new THREE.MeshBasicMaterial({ color: 0xffaa33 });
+    const flame = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.2, 0.14), flameMat);
     flame.position.set(x, 0.82, z);
-    this.fieldRoot.add(pole, flame);
+    const tip = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.12, 0.08), flameMat);
+    tip.position.set(x, 0.96, z);
+    this.fieldRoot.add(pole, flame, tip);
     this._decorSpin.push({ rot: flame.rotation, speed: 2.5 });
   }
 
