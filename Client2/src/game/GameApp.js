@@ -80,11 +80,15 @@ export class GameApp {
       snap.removed,
       (u) => this.registry.resolve(u),
       (rank, color, player, opts) => {
+        const withR = {
+          ...(opts || {}),
+          radius: opts?.radius ?? this.scene.visualRadius(),
+        };
         try {
-          return new UnitActor(rank, color, player, opts);
+          return new UnitActor(rank, color, player, withR);
         } catch (err) {
           console.error('UnitActor failed', rank, color, err);
-          return new UnitActor('8', color || 'red', player, {});
+          return new UnitActor('8', color || 'red', player, withR);
         }
       },
     );

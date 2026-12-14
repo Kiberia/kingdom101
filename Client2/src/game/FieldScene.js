@@ -6,6 +6,9 @@ import { UnitActor } from '../voxels/UnitActor.js';
  * Server field: x = march depth (0..12), y = lane (-3..3).
  * World: X = lane (server y), Z = depth from home→enemy, Y = up.
  * Local seat always near camera (home at -Z side visually via remapping).
+ *
+ * `vizScale` stretches server metres into world metres so the yard reads as large
+ * as Client (chunky voxel props otherwise make 12 units feel tiny).
  */
 export class FieldScene {
   constructor(canvas) {
@@ -15,6 +18,8 @@ export class FieldScene {
     this.minY = -3;
     this.maxY = 3;
     this.radius = 0.05;
+    /** World metres per server field metre. */
+    this.vizScale = 1.55;
     this.gateY = [-2, 0, 2];
     this.localPlayer = 1;
     this.stepMs = 250;
@@ -35,9 +40,10 @@ export class FieldScene {
 
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color(0x7ec8f0);
-    this.scene.fog = new THREE.Fog(0x9ad4f0, 32, 60);
+    this.scene.fog = new THREE.Fog(0x9ad4f0, 40, 85);
 
-    this.camera = new THREE.PerspectiveCamera(38, 1, 0.1, 120);
+    // Match Client field_view.gd FOV; framing keeps the full 0..12 yard readable.
+    this.camera = new THREE.PerspectiveCamera(42, 1, 0.1, 120);
     this.clock = new THREE.Clock();
 
     this.root = new THREE.Group();
@@ -107,6 +113,7 @@ export class FieldScene {
       gateChanged ||
       !this._terrainReady;
 
+    const radiusChanged = next.radius !== this.radius;
     this.minX = next.minX;
     this.maxX = next.maxX;
     this.minY = next.minY;
@@ -114,6 +121,13 @@ export class FieldScene {
     this.radius = next.radius;
     this.stepMs = next.stepMs;
     this.gateY = next.gateY;
+
+    if (radiusChanged) {
+      const vr = this.visualRadius();
+      for (const actor of this._actors.values()) actor.applyRadius?.(vr);
+      for (const r of this._removing.values()) r.actor.applyRadius?.(vr);
+      for (const k of this._balconyKings) k.applyRadius?.(vr);
+    }
 
     // Do NOT rebuild castles/kings on every snapshot tick — that drops balcony
     // kings for empty-field frames and thrash-rebuilds voxel thrones ~4Hz.
@@ -172,15 +186,21 @@ export class FieldScene {
         actor = null;
       }
       if (!actor) {
-        actor = factory(meta.rank, meta.color, u.player, { escort: !!meta.escort });
+        const unitR = this.visualRadius(u.radius != null ? +u.radius : this.radius);
+        actor = factory(meta.rank, meta.color, u.player, {
+          escort: !!meta.escort,
+          radius: unitR,
+        });
         actor._vizKey = vizKey;
-        // UnitActor applies its own world scale
+        actor.applyRadius?.(unitR);
         this.unitRoot.add(actor.root);
         this._actors.set(u.id, actor);
         const spawn = this._worldPos(u.x, u.y);
         spawn.y = 0.02;
         actor.root.position.copy(spawn);
         actor.facePlayer(u.player, this.localPlayer);
+      } else {
+        actor.applyRadius?.(this.visualRadius(u.radius != null ? +u.radius : this.radius));
       }
       const pos = this._worldPos(u.x, u.y);
       pos.y = 0.02;
@@ -240,9 +260,13 @@ export class FieldScene {
 
   /* —— internals —— */
 
+  visualRadius(serverRadius = this.radius) {
+    return Math.max(Number(serverRadius) || 0.05, 0.005) * this.vizScale;
+  }
+
   _unitScale() {
-    // Model is ~56 voxels tall; collision diameter ~0.1 world → aim ~0.55 tall
-    return 0.011;
+    // Full silhouette ≈ 2 * visualRadius * UNIT_DIAMS (see UnitActor)
+    return (2 * this.visualRadius() * 3.5) / 32;
   }
 
   _guessRank(u) {
@@ -252,22 +276,29 @@ export class FieldScene {
     return '8';
   }
 
-  /** Visual road weave — same formula for ribbons and unit placement. */
+  /** Server depth span in world metres. */
+  _worldDepth() {
+    return (this.maxX - this.minX) * this.vizScale;
+  }
+
+  /** Visual road weave — same formula for ribbons and unit placement (world Z). */
   _roadOffset(z) {
+    const k = 1 / this.vizScale;
     return (
-      Math.sin(z * 0.42) * 0.62 +
-      Math.sin(z * 0.95 + 1.1) * 0.28 +
-      Math.sin(z * 1.7 + 0.4) * 0.12
+      Math.sin(z * 0.42 * k) * 0.62 * this.vizScale +
+      Math.sin(z * 0.95 * k + 1.1) * 0.28 * this.vizScale +
+      Math.sin(z * 1.7 * k + 0.4) * 0.12 * this.vizScale
     );
   }
 
   _worldPos(sx, sy) {
-    // Remap so local home is near camera (negative Z).
+    // Remap so local home is near camera (negative Z). Stretch by vizScale.
     const span = this.maxX - this.minX;
-    let depth = this.localPlayer === 1 ? sx - this.minX : this.maxX - sx;
-    // Keep marchers out of the curtain-wall meshes at both ends
-    depth = Math.min(Math.max(depth, 0.55), span - 0.55);
-    const lane = sy + this._roadOffset(depth);
+    let along = this.localPlayer === 1 ? sx - this.minX : this.maxX - sx;
+    // Keep marchers clear of balcony overhang / far curtain wall
+    along = Math.min(Math.max(along, 1.15), span - 1.15);
+    const depth = along * this.vizScale;
+    const lane = sy * this.vizScale + this._roadOffset(depth);
     return new THREE.Vector3(lane, 0.02, depth);
   }
 
@@ -295,8 +326,8 @@ export class FieldScene {
       r.t += dt;
       const k = Math.min(1, r.t / r.dur);
       r.actor.root.position.lerp(r.to, 0.35);
-      const base = r.actor.root.scale.x || 0.012;
-      r.actor.root.scale.setScalar(base * (1 - k * 0.85));
+      const base = r.actor.modelRoot?.scale?.x || this._unitScale();
+      if (r.actor.modelRoot) r.actor.modelRoot.scale.setScalar(base * (1 - k * 0.85));
       r.actor.update(dt);
       if (k >= 1) {
         this.unitRoot.remove(r.actor.root);
@@ -414,8 +445,8 @@ export class FieldScene {
 
   _rebuildTerrain() {
     this._clearField();
-    const depth = this.maxX - this.minX;
-    const width = this.maxY - this.minY;
+    const depth = this._worldDepth();
+    const width = (this.maxY - this.minY) * this.vizScale;
 
     this._addGroundMass(depth, width);
     this._addMountains(depth, width);
@@ -427,20 +458,22 @@ export class FieldScene {
 
     // Gate arches follow road ends
     for (const gy of this.gateY) {
-      const x0 = gy + this._roadOffset(0.25);
-      const x1 = gy + this._roadOffset(depth - 0.25);
-      this._addGate(x0, 0.25, true);
-      this._addGate(x1, depth - 0.25, false);
+      const lane0 = gy * this.vizScale;
+      const lane1 = gy * this.vizScale;
+      const x0 = lane0 + this._roadOffset(0.4 * this.vizScale);
+      const x1 = lane1 + this._roadOffset(depth - 0.4 * this.vizScale);
+      this._addGate(x0, 0.4 * this.vizScale, true);
+      this._addGate(x1, depth - 0.4 * this.vizScale, false);
     }
 
     // Torches near gates
     for (const gy of this.gateY) {
-      const x0 = gy + this._roadOffset(0.55);
-      const x1 = gy + this._roadOffset(depth - 0.55);
-      this._addTorch(x0 - 0.85, 0.55);
-      this._addTorch(x0 + 0.85, 0.55);
-      this._addTorch(x1 - 0.85, depth - 0.55);
-      this._addTorch(x1 + 0.85, depth - 0.55);
+      const x0 = gy * this.vizScale + this._roadOffset(0.7 * this.vizScale);
+      const x1 = gy * this.vizScale + this._roadOffset(depth - 0.7 * this.vizScale);
+      this._addTorch(x0 - 0.85 * this.vizScale, 0.7 * this.vizScale);
+      this._addTorch(x0 + 0.85 * this.vizScale, 0.7 * this.vizScale);
+      this._addTorch(x1 - 0.85 * this.vizScale, depth - 0.7 * this.vizScale);
+      this._addTorch(x1 + 0.85 * this.vizScale, depth - 0.7 * this.vizScale);
     }
 
     this._addRockScatter(depth, width);
@@ -466,7 +499,8 @@ export class FieldScene {
     const sandYard = new THREE.MeshLambertMaterial({ color: 0x9a6e3e });
     const sandLite = new THREE.MeshLambertMaterial({ color: 0xb8864a });
 
-    const cell = 0.55;
+    // Finer tiles so the fixed 12-unit yard reads as large as Client (not 14 mega-blocks).
+    const cell = 0.28;
     const halfW = (width + 2.2) * 0.5;
     const z0 = -0.4;
     const z1 = depth + 0.4;
@@ -696,26 +730,32 @@ export class FieldScene {
     // +Z from home wall into the yard; −Z from enemy wall into the yard
     const toField = isHome ? 1 : -1;
 
-    // Thick battlement — king sits ON this mass, not on a slab in front of it
-    const wallDeep = isHome ? 1.8 : 1.1;
-    const wallH = isHome ? 2.35 : 1.9;
-    const wall = new THREE.Mesh(new THREE.BoxGeometry(8.6, wallH, wallDeep), stone);
+    // Wall sizes near Client field_view.gd, scaled with vizScale.
+    const laneSpan = (this.maxY - this.minY) * this.vizScale;
+    const wallW = laneSpan + 1.4 * this.vizScale;
+    const wallDeep = (isHome ? 0.85 : 0.55) * this.vizScale;
+    const wallH = (isHome ? 1.45 : 1.55) * this.vizScale;
+    const wall = new THREE.Mesh(new THREE.BoxGeometry(wallW, wallH, wallDeep), stone);
     wall.position.set(0, wallH * 0.5, z);
     wall.castShadow = true;
     wall.receiveShadow = true;
     this.fieldRoot.add(wall);
 
     // Field-face stone trim
-    this._vox(0, wallH * 0.45, z + toField * (wallDeep * 0.42), 8.2, wallH * 0.85, 0.28, dark);
+    this._vox(0, wallH * 0.45, z + toField * (wallDeep * 0.42), wallW - 0.4, wallH * 0.85, 0.2, dark);
 
     // Gate holes on field face
-    const wallRoadZ = isHome ? 0.4 : this.maxX - this.minX - 0.4;
+    const wallRoadZ = isHome ? 0.4 * this.vizScale : this._worldDepth() - 0.4 * this.vizScale;
     for (const gy of this.gateY) {
       const arch = new THREE.Mesh(
-        new THREE.BoxGeometry(1.1, 1.25, 0.6),
+        new THREE.BoxGeometry(0.85 * this.vizScale, 0.95 * this.vizScale, 0.45 * this.vizScale),
         new THREE.MeshLambertMaterial({ color: 0x141010 }),
       );
-      arch.position.set(gy + this._roadOffset(wallRoadZ), 0.62, z + toField * 0.2);
+      arch.position.set(
+        gy * this.vizScale + this._roadOffset(wallRoadZ),
+        0.48 * this.vizScale,
+        z + toField * 0.18 * this.vizScale,
+      );
       this.fieldRoot.add(arch);
     }
 
@@ -723,107 +763,100 @@ export class FieldScene {
     for (let i = -3; i <= 3; i++) {
       if (Math.abs(i) <= 1) continue;
       const merlon = new THREE.Mesh(
-        new THREE.BoxGeometry(0.65, 0.5, wallDeep * 0.75),
+        new THREE.BoxGeometry(0.5, 0.38, wallDeep * 0.75),
         dark,
       );
-      merlon.position.set(i * 1.2, wallH + 0.2, z);
+      merlon.position.set(i * 1.05, wallH + 0.16, z);
       merlon.castShadow = true;
       this.fieldRoot.add(merlon);
     }
 
     // Corner towers
-    for (const tx of [-4.0, 4.0]) {
-      const tower = new THREE.Mesh(new THREE.BoxGeometry(1.35, wallH + 1.1, 1.35), stone);
-      tower.position.set(tx, (wallH + 1.1) * 0.5, z);
+    const towerX = wallW * 0.5 - 0.15;
+    for (const tx of [-towerX, towerX]) {
+      const tower = new THREE.Mesh(new THREE.BoxGeometry(1.05, wallH + 0.85, 1.05), stone);
+      tower.position.set(tx, (wallH + 0.85) * 0.5, z);
       tower.castShadow = true;
       this.fieldRoot.add(tower);
-      this._vox(tx, wallH + 0.95, z, 1.2, 0.35, 1.2, roof);
-      this._vox(tx, wallH + 1.2, z, 0.85, 0.3, 0.85, roof);
-      this._vox(tx, wallH + 1.4, z, 0.45, 0.28, 0.45, roof);
+      this._vox(tx, wallH + 0.7, z, 0.95, 0.28, 0.95, roof);
+      this._vox(tx, wallH + 0.9, z, 0.7, 0.24, 0.7, roof);
+      this._vox(tx, wallH + 1.05, z, 0.4, 0.22, 0.4, roof);
     }
 
     /**
-     * REFERENCE composition:
-     * Camera BEHIND home wall. Balcony on wall TOP, clear overhang INTO the field.
-     * Twin banners flank the king and must stay in the over-shoulder frame.
+     * Camera BEHIND home wall. Balcony on wall TOP, overhang INTO the field.
+     * Twin banners flank the king.
      */
-    const balconyZ = z + toField * (wallDeep * 0.35 + 0.95);
-    const balconyY = wallH + 0.08;
-    const balcony = new THREE.Mesh(new THREE.BoxGeometry(3.6, 0.28, 2.0), wood);
+    const balconyZ = z + toField * (wallDeep * 0.35 + 0.55);
+    const balconyY = wallH + 0.06;
+    const balcony = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.2, 1.35), wood);
     balcony.position.set(0, balconyY, balconyZ);
     balcony.castShadow = true;
     balcony.receiveShadow = true;
     this.fieldRoot.add(balcony);
 
-    // Stone braces under the overhang so it reads as built into the wall
-    for (const sx of [-1.2, 0, 1.2]) {
+    for (const sx of [-0.85, 0, 0.85]) {
       this._vox(
         sx,
-        wallH - 0.35,
-        z + toField * (wallDeep * 0.45),
+        wallH - 0.22,
+        z + toField * (wallDeep * 0.4),
+        0.32,
         0.45,
-        0.7,
-        wallDeep * 0.55,
+        wallDeep * 0.5,
         stone,
       );
     }
-    // Deck continues back into the wall top
-    this._vox(0, balconyY, z + toField * 0.15, 3.4, 0.24, wallDeep * 0.85, woodDark);
+    this._vox(0, balconyY, z + toField * 0.1, 2.4, 0.18, wallDeep * 0.8, woodDark);
 
-    // Front + side rails
-    this._vox(0, balconyY + 0.32, balconyZ + toField * 0.9, 3.4, 0.34, 0.14, dark);
-    for (const sx of [-1.65, 1.65]) {
-      this._vox(sx, balconyY + 0.36, balconyZ, 0.14, 0.42, 1.7, dark, { cast: false });
+    this._vox(0, balconyY + 0.24, balconyZ + toField * 0.58, 2.4, 0.26, 0.12, dark);
+    for (const sx of [-1.2, 1.2]) {
+      this._vox(sx, balconyY + 0.26, balconyZ, 0.12, 0.3, 1.15, dark, { cast: false });
     }
 
-    // Twin banners: poles UP beside the king, cloth hanging toward the field
-    // (old banners hung under the deck and were hidden behind the wall).
     const bannerMat = new THREE.MeshLambertMaterial({
       color: isHome ? 0xd6453a : 0x3a6fd6,
     });
     const gold = new THREE.MeshLambertMaterial({ color: 0xe8c050 });
-    for (const bx of [-1.75, 1.75]) {
-      // Slightly toward camera from the king so cloth clears his silhouette
-      const hangZ = balconyZ - toField * 0.15;
-      const pole = new THREE.Mesh(new THREE.BoxGeometry(0.12, 1.9, 0.12), woodDark);
-      pole.position.set(bx, balconyY + 1.1, hangZ);
-      const flag = new THREE.Mesh(new THREE.BoxGeometry(0.85, 1.25, 0.1), bannerMat);
-      flag.position.set(bx + (bx < 0 ? -0.35 : 0.35), balconyY + 0.65, hangZ);
-      const emblem = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.32, 0.12), gold);
-      emblem.position.set(bx + (bx < 0 ? -0.35 : 0.35), balconyY + 0.65, hangZ + toField * 0.08);
+    for (const bx of [-1.2, 1.2]) {
+      const hangZ = balconyZ - toField * 0.1;
+      const pole = new THREE.Mesh(new THREE.BoxGeometry(0.08, 1.25, 0.08), woodDark);
+      pole.position.set(bx, balconyY + 0.75, hangZ);
+      const flag = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.85, 0.08), bannerMat);
+      flag.position.set(bx + (bx < 0 ? -0.22 : 0.22), balconyY + 0.45, hangZ);
+      const emblem = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.2, 0.1), gold);
+      emblem.position.set(bx + (bx < 0 ? -0.22 : 0.22), balconyY + 0.45, hangZ + toField * 0.06);
       this.fieldRoot.add(pole, flag, emblem);
       this._decorSpin.push({ rot: flag.rotation, speed: isHome ? 0.3 : -0.26 });
     }
 
-    // Side wall banner
-    const sidePole = new THREE.Mesh(new THREE.BoxGeometry(0.1, 1.6, 0.1), woodDark);
-    sidePole.position.set(isHome ? -3.15 : 3.15, wallH * 0.85, z);
-    const sideFlag = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.55, 0.06), bannerMat);
-    sideFlag.position.set(isHome ? -2.7 : 2.7, wallH * 0.95 + 0.35, z);
+    const sidePole = new THREE.Mesh(new THREE.BoxGeometry(0.08, 1.1, 0.08), woodDark);
+    sidePole.position.set(isHome ? -towerX + 0.35 : towerX - 0.35, wallH * 0.85, z);
+    const sideFlag = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.4, 0.05), bannerMat);
+    sideFlag.position.set(isHome ? -towerX + 0.7 : towerX - 0.7, wallH * 0.95 + 0.2, z);
     this.fieldRoot.add(sidePole, sideFlag);
 
-    this._placeBalconyKing(isHome, balconyZ - toField * 0.15, balconyY + 0.14);
+    this._placeBalconyKing(isHome, balconyZ - toField * 0.1, balconyY + 0.1);
   }
 
   _placeBalconyKing(isHome, balconyZ, seatY) {
     const color = isHome ? 'red' : 'blue';
     try {
-      const king = new UnitActor('throne', color, isHome ? 1 : 2, { seated: true });
+      const king = new UnitActor('throne', color, isHome ? 1 : 2, {
+        seated: true,
+        radius: this.visualRadius(),
+      });
       king.setMoving(false);
-      // Seated king ~1.9 tall — under tower height, still readable on balcony
-      king.root.scale.setScalar(isHome ? 0.048 : 0.045);
       king.root.position.set(0, seatY, balconyZ);
-      // Back to camera, face the field
       king.root.rotation.y = isHome ? 0 : Math.PI;
       this.kingRoot.add(king.root);
       this._balconyKings.push(king);
     } catch (err) {
       console.error('balcony king failed', err);
       const fallback = new THREE.Mesh(
-        new THREE.BoxGeometry(1.4, 2.2, 1.4),
+        new THREE.BoxGeometry(0.45, 0.7, 0.45),
         new THREE.MeshBasicMaterial({ color: isHome ? 0xff2244 : 0x4488ff }),
       );
-      fallback.position.set(0, seatY + 1.1, balconyZ);
+      fallback.position.set(0, seatY + 0.35, balconyZ);
       this.kingRoot.add(fallback);
     }
   }
@@ -865,11 +898,14 @@ export class FieldScene {
   }
 
   _fitCamera() {
-    const depth = this.maxX - this.minX;
+    const depth = this._worldDepth();
     const midZ = depth * 0.5;
-    // Clash Royale over-shoulder: sit just behind the home wall/king, look into yard
-    this.camera.position.set(0, 9.6, -7.6);
-    this.camera.lookAt(0, 2.4, midZ * 0.42);
+    // Pull back enough that the stretched 18.6-deep yard fills the frame
+    // like Client's 12-unit court — not a cropped balcony selfie.
+    this.camera.fov = 44;
+    this.camera.position.set(0, 9.2, -7.4);
+    this.camera.lookAt(0, 0.55, depth * 0.55);
+    this.camera.updateProjectionMatrix();
     if (this.sun) {
       this.sun.target.position.set(0, 0, midZ);
       this.scene.add(this.sun.target);

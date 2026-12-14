@@ -14,6 +14,8 @@ try {
 
 const app = new GameApp({ canvas, hudRoot, menuRoot });
 app.start();
+// Dev probe for scale checks (bot screenshots / console)
+window.__gameApp = app;
 
 window.addEventListener('beforeunload', () => app.dispose());
 

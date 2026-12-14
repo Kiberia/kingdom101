@@ -1,9 +1,27 @@
 import * as THREE from 'three';
 import { buildRankModel } from './models.js';
 
-// Home wall is ~2.35 tall — marchers must stay clearly shorter (~1.5).
-const WORLD_SCALE = 0.032;
-const THRONE_SCALE = 0.042;
+/**
+ * Match Client `field_view.gd`: art width ≈ 2 * radius * UNIT_DIAMS.
+ * Use the FULL silhouette (shield/weapon), not just the torso — otherwise
+ * units read ~4–5× wider than the hit disc.
+ */
+// Client billboards use 2.2; voxel silhouettes need a bit more to stay readable
+// from the match camera while still tracking the hit disc (~3.5 diameters wide).
+export const UNIT_DIAMS = 3.5;
+export const MODEL_WIDTH_VOXELS = 32;
+export const MODEL_HEIGHT_VOXELS = 48;
+
+/** Marching unit world scale from server collision radius. */
+export function marchScaleForRadius(radius) {
+  const r = Math.max(Number(radius) || 0.05, 0.005);
+  return (2 * r * UNIT_DIAMS) / MODEL_WIDTH_VOXELS;
+}
+
+/** Seated balcony king — fixed decorative height (~0.7), not tied to vizRadius. */
+export function throneScaleForRadius(_radius) {
+  return 0.7 / MODEL_HEIGHT_VOXELS;
+}
 
 const PARTS = [
   'torso',
@@ -16,12 +34,19 @@ const PARTS = [
   'extra',
 ];
 
+const COLOR_HEX = {
+  red: 0xc63a36,
+  green: 0x3ab84e,
+  blue: 0x3a78e8,
+  yellow: 0xe0c028,
+};
+
 export class UnitActor {
   /**
    * @param {string|number} rank
    * @param {string} color
    * @param {1|2} player
-   * @param {{escort?: boolean}} [opts]
+   * @param {{escort?: boolean, seated?: boolean, radius?: number}} [opts]
    */
   constructor(rank, color, player = 1, opts = {}) {
     this.rank = rank;
@@ -29,14 +54,29 @@ export class UnitActor {
     this.player = player;
     this.teamSide = player === 2 ? 2 : 1;
     this.seated = !!opts.seated;
+    this.radius = Math.max(Number(opts.radius) || 0.05, 0.005);
 
+    // Unscaled root so hit disc stays true to server radius.
     this.root = new THREE.Group();
     this.root.name = 'UnitActor';
-    this.root.scale.setScalar(this.seated ? THRONE_SCALE : WORLD_SCALE);
 
+    /** @type {THREE.Material[]} */
+    this._materials = [];
+
+    this.modelRoot = new THREE.Group();
+    this.modelRoot.name = 'modelRoot';
     const modelKey = opts.seated ? 'throne' : opts.escort ? 'escort' : rank;
     this.model = buildRankModel(modelKey, color);
-    this.root.add(this.model);
+    this.modelRoot.add(this.model);
+    this.root.add(this.modelRoot);
+
+    this._hitDisc = null;
+    this._shadow = null;
+    if (!this.seated) {
+      this._addHitMarkers();
+    }
+
+    this.applyRadius(this.radius);
 
     /** @type {Record<string, THREE.Object3D>} */
     this.parts = {};
@@ -49,8 +89,6 @@ export class UnitActor {
       this._bindPos[name] = part.position.clone();
     }
 
-    /** @type {THREE.Material[]} */
-    this._materials = [];
     this.model.traverse((obj) => {
       if (!obj.isMesh || !obj.material) return;
       if (Array.isArray(obj.material)) {
@@ -77,6 +115,66 @@ export class UnitActor {
     this.target = null;
 
     this.setPose();
+  }
+
+  _addHitMarkers() {
+    const hex = COLOR_HEX[this.color] ?? 0xffffff;
+    const discMat = new THREE.MeshBasicMaterial({
+      color: hex,
+      transparent: true,
+      opacity: 0.7,
+      depthWrite: false,
+    });
+    const shadowMat = new THREE.MeshBasicMaterial({
+      color: 0x050508,
+      transparent: true,
+      opacity: 0.45,
+      depthWrite: false,
+    });
+    // Unit cylinder radius 1; applyRadius sets scale = server/visual radius (true hit disc).
+    this._hitDisc = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 0.02, 28), discMat);
+    this._hitDisc.position.y = 0.012;
+    this._hitDisc.name = 'hitDisc';
+    this._hitDisc.renderOrder = 2;
+    this._shadow = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 0.012, 28), shadowMat);
+    this._shadow.position.y = 0.005;
+    this._shadow.name = 'hitShadow';
+    const ringMat = new THREE.MeshBasicMaterial({
+      color: 0xffffff,
+      transparent: true,
+      opacity: 0.85,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    this._hitRing = new THREE.Mesh(new THREE.RingGeometry(0.92, 1.05, 28), ringMat);
+    this._hitRing.rotation.x = -Math.PI / 2;
+    this._hitRing.position.y = 0.02;
+    this._hitRing.name = 'hitRing';
+    this._hitRing.renderOrder = 3;
+    this.root.add(this._shadow, this._hitDisc, this._hitRing);
+    this._materials.push(discMat, shadowMat, ringMat);
+  }
+
+  /**
+   * Keep mesh footprint near Client: width ≈ 2 * radius * UNIT_DIAMS.
+   * @param {number} radius
+   */
+  applyRadius(radius) {
+    this.radius = Math.max(Number(radius) || 0.05, 0.005);
+    const scale = this.seated
+      ? throneScaleForRadius(this.radius)
+      : marchScaleForRadius(this.radius);
+    this.modelRoot.scale.setScalar(scale);
+
+    if (this._hitDisc) {
+      this._hitDisc.scale.set(this.radius, 1, this.radius);
+    }
+    if (this._hitRing) {
+      this._hitRing.scale.set(this.radius, this.radius, 1);
+    }
+    if (this._shadow) {
+      this._shadow.scale.set(this.radius * 1.15, 1, this.radius * 1.15);
+    }
   }
 
   /**
@@ -134,12 +232,14 @@ export class UnitActor {
       const pulse = this._hitFlash / 0.22;
       const strength = pulse * 0.85;
       for (const mat of this._materials) {
-        if (mat.emissive) mat.emissive.setHex(this._flashColor || 0xff4444);
+        if (!mat.emissive) continue;
+        mat.emissive.setHex(this._flashColor || 0xff4444);
         if ('emissiveIntensity' in mat) mat.emissiveIntensity = strength;
       }
     } else {
       for (const mat of this._materials) {
-        if (mat.emissive) mat.emissive.setHex(0x000000);
+        if (!mat.emissive) continue;
+        mat.emissive.setHex(0x000000);
         if ('emissiveIntensity' in mat) mat.emissiveIntensity = 0;
       }
     }
