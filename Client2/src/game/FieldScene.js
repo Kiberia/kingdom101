@@ -599,75 +599,55 @@ export class FieldScene {
   }
 
   /**
-   * Flat winding sandy roads as voxel tiles (NO TubeGeometry — that read as tunnels).
-   * Centerline matches `_roadOffset` / `_worldPos` so units stay on the path.
+   * Flat winding sandy roads as axis-aligned voxel tiles.
+   * No TubeGeometry, no long rotated ribbons (those still read as tunnels).
+   * Centerline matches `_roadOffset` / `_worldPos`.
    */
   _addWindingRoads(depth) {
     const sand = new THREE.MeshLambertMaterial({ color: 0xe8c078 });
     const sandMid = new THREE.MeshLambertMaterial({ color: 0xd4a85a });
-    const edge = new THREE.MeshLambertMaterial({ color: 0xb88840 });
+    const grit = new THREE.MeshLambertMaterial({ color: 0xc49848 });
     const curb = new THREE.MeshLambertMaterial({ color: 0x8a6a38 });
 
-    const tileLen = 0.42;
-    const roadW = 1.05;
+    const cell = 0.28;
+    const halfW = 0.55; // ~4 cells across
 
     for (let li = 0; li < this.gateY.length; li++) {
       const gy = this.gateY[li];
-      const segs = Math.max(28, Math.ceil(depth / tileLen));
+      const occupied = new Set();
 
-      for (let i = 0; i < segs; i++) {
-        const t0 = i / segs;
-        const t1 = (i + 1) / segs;
-        const z0 = t0 * depth;
-        const z1 = t1 * depth;
-        const z = (z0 + z1) * 0.5;
-        const x0 = gy + this._roadOffset(z0);
-        const x1 = gy + this._roadOffset(z1);
-        const x = (x0 + x1) * 0.5;
-        const dx = x1 - x0;
-        const dz = z1 - z0;
-        const len = Math.hypot(dx, dz) || tileLen;
-        const ang = Math.atan2(dx, dz);
+      for (let z = 0; z <= depth + 0.01; z += cell * 0.85) {
+        const xC = gy + this._roadOffset(z);
+        for (let dx = -halfW; dx <= halfW + 0.001; dx += cell) {
+          const wx = xC + dx;
+          const ix = Math.round(wx / cell);
+          const iz = Math.round(z / cell);
+          const key = `${ix},${iz}`;
+          if (occupied.has(key)) continue;
+          occupied.add(key);
 
-        // Flat road bed — thin box, not a tube
-        const bed = new THREE.Mesh(
-          new THREE.BoxGeometry(roadW, 0.07, len * 1.08),
-          (i + li) % 2 === 0 ? sand : sandMid,
-        );
-        bed.position.set(x, 0.055, z);
-        bed.rotation.y = ang;
-        bed.receiveShadow = true;
-        bed.castShadow = false;
-        this.fieldRoot.add(bed);
-
-        // Voxel curb stones along both shoulders
-        for (const side of [-1, 1]) {
-          const ox = side * (roadW * 0.52) * Math.cos(ang);
-          const oz = side * (roadW * 0.52) * -Math.sin(ang);
-          const curbMesh = new THREE.Mesh(
-            new THREE.BoxGeometry(0.18, 0.1, len * 0.95),
-            i % 3 === 0 ? curb : edge,
-          );
-          curbMesh.position.set(x + ox, 0.08, z + oz);
-          curbMesh.rotation.y = ang;
-          curbMesh.receiveShadow = true;
-          this.fieldRoot.add(curbMesh);
+          const cx = ix * cell;
+          const cz = iz * cell;
+          const edge = Math.abs(dx) > halfW - cell * 0.6;
+          const mat = edge ? curb : (ix + iz) & 1 ? sand : sandMid;
+          // Flush with courtyard — thin flat tile, never a raised tube
+          this._vox(cx, 0.085, cz, cell * 0.96, 0.06, cell * 0.96, mat, {
+            cast: false,
+          });
         }
 
-        if (i % 4 === 2) {
-          const grit = new THREE.Mesh(
-            new THREE.BoxGeometry(0.32, 0.05, 0.32),
-            edge,
+        // Sparse grit speckles on the bed
+        if ((Math.round(z / cell) + li) % 5 === 0) {
+          this._vox(
+            xC + (((Math.round(z / cell) & 1) * 2) - 1) * 0.18,
+            0.1,
+            z,
+            cell * 0.7,
+            0.04,
+            cell * 0.7,
+            grit,
+            { cast: false },
           );
-          const s = ((i >> 2) & 1) * 2 - 1;
-          grit.position.set(
-            x + s * 0.22 * Math.cos(ang),
-            0.09,
-            z + s * 0.22 * -Math.sin(ang),
-          );
-          grit.rotation.y = ang + 0.3;
-          grit.receiveShadow = true;
-          this.fieldRoot.add(grit);
         }
       }
     }
