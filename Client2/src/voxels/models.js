@@ -186,8 +186,9 @@ function buildKing(b) {
   b.box('head', CX - 5, headY + HEAD, 29, CX - 3, headY + HEAD + 3, 34, 'gold');
   b.box('head', CX - 1, headY + HEAD, 29, CX, headY + HEAD + 4, 34, 'plume');
   b.box('head', CX + 2, headY + HEAD, 29, CX + 4, headY + HEAD + 3, 34, 'gold');
+  // Spear only — no cloth banner / flag on the shaft.
   b.box('weapon', CX + 10, 2, 31, CX + 11, 42, 33, 'woodDark');
-  b.box('weapon', CX + 7, 34, 29, CX + 14, 42, 35, 'cloth');
+  b.box('weapon', CX + 9, 38, 30, CX + 12, 42, 34, 'metal');
   void y0;
   void y1;
 }

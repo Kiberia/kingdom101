@@ -4,7 +4,7 @@ import {
   rankUnits,
   rankTags,
   tagName,
-  isLegalPlay,
+  isLegalPlayInSnapshot,
   COLORS,
 } from '../cards/catalog.js';
 import { tipForCard } from '../cards/rulesText.js';
@@ -45,7 +45,7 @@ const RANK_EMOJI = {
   '10': '🌾',
   jack: '🥷',
   queen: '👑',
-  king: '🎌',
+  king: '♜',
   ace: '💀',
 };
 
@@ -134,15 +134,19 @@ export class Hud {
     this._lastTurn = s.yourTurn;
 
     this._deadline = s.turnDeadlineMs || 0;
-    this._yours = !!s.yourTurn && !s.roundClosed && s.phase !== 'GAMEOVER';
+    this._yours = !!s.yourTurn && !s.roundClosed && s.phase === 'BATTLE';
 
     this.deckCount.textContent = `Колода: ${s.deck ?? '—'}`;
     // Mirror Client/match.gd — do NOT gate draw on `canPlay`.
     // Snapshot `canPlay` means "hand has a legal card", not "may act".
     // After a trendsetter order with no matching card, canPlay is false and
     // that is exactly when the player must be able to draw.
+    // Mirror Client/match.gd _apply_enabled — lock outside BATTLE.
     const handLocked =
-      !s.yourTurn || !!s.roundClosed || !!s.spawning || s.phase === 'GAMEOVER';
+      !s.yourTurn ||
+      !!s.roundClosed ||
+      !!s.spawning ||
+      s.phase !== 'BATTLE';
     const deckEmpty = !(Number(s.deck) > 0);
     if (s.mustCover) {
       // Covering a six: draw only while no legal cover is in hand (server must_play).
@@ -268,11 +272,17 @@ export class Hud {
 
   _paintHand(s) {
     const hand = s.hand || [];
-    const can = !!s.canPlay && !!s.yourTurn && !s.roundClosed && !s.spawning && s.phase !== 'GAMEOVER';
+    // Mirror match.gd: hand locked outside turn/BATTLE/spawn; play needs canPlay + fits.
+    const handLocked =
+      !s.yourTurn ||
+      !!s.roundClosed ||
+      !!s.spawning ||
+      s.phase !== 'BATTLE';
+    const can = !handLocked && !!s.canPlay;
     this.handList.innerHTML = '';
 
     hand.forEach((card, idx) => {
-      const legal = isLegalPlay(card, s) && (!s.mustCover || card.rank === '6' || card.color === s.discard?.color || card.rank === 'queen');
+      const legal = isLegalPlayInSnapshot(s, card.color, card.rank);
       const row = document.createElement('div');
       row.className = 'hand-row';
       if (!can) row.classList.add('locked');
@@ -309,7 +319,7 @@ export class Hud {
 
   _tryPlay(card) {
     const s = this.snap;
-    if (!s || !isLegalPlay(card, s)) return;
+    if (!s || !isLegalPlayInSnapshot(s, card.color, card.rank)) return;
     if (card.rank === 'queen') {
       const handLeft = (s.hand || []).length;
       // saint finish: last card — no orderColor
@@ -349,7 +359,7 @@ export function buildMenu(root, { onStart }) {
       <div class="panel menu-card">
         <div class="brand">Kingdom101</div>
         <div class="brand-sub">Воксельный двор · три ворота · до 101</div>
-        <div class="build-stamp" id="build-stamp">build draw-fix</div>
+        <div class="build-stamp" id="build-stamp">build wall-pool</div>
         <div class="menu-form">
           <label for="player-name-input">Имя полководца</label>
           <input id="player-name-input" maxlength="18" value="Danil" autocomplete="off" />

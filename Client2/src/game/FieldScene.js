@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { UnitActor } from '../voxels/UnitActor.js';
+import { UnitPool } from './UnitPool.js';
 
 /**
  * Clash-of-Clans-ish voxel battlefield.
@@ -61,6 +62,8 @@ export class FieldScene {
     /** @type {UnitActor[]} */
     this._balconyKings = [];
     this._terrainReady = false;
+    /** Pre-built deck actors — acquire/teleport on spawn, never build mid-wave. */
+    this.unitPool = new UnitPool();
 
     // Client-style playback: sample buffer + clock one tick behind latest snapshot.
     /** @type {Map<string, {samples: {t:number,x:number,y:number}[], dying:boolean, dieT:number, reason:string}>} */
@@ -83,10 +86,27 @@ export class FieldScene {
 
   dispose() {
     window.removeEventListener('resize', this._onResize);
-    for (const a of this._actors.values()) a.dispose?.();
-    this._actors.clear();
+    this.resetUnits();
+    this.unitPool.clear((a) => this.unitRoot.remove(a.root));
     this._clearBalconyKings();
     this.renderer.dispose();
+  }
+
+  /**
+   * Instantiate every deck-defined marching unit off-camera once per match.
+   * Later spawns only teleport from this pool (no VoxelMeshBuilder hitch).
+   */
+  warmUnitPool() {
+    const vr = this.visualRadius();
+    this.unitPool.warm(
+      vr,
+      (actor) => {
+        this.unitRoot.add(actor.root);
+      },
+      (actor) => {
+        this.unitRoot.remove(actor.root);
+      },
+    );
   }
 
   resize() {
@@ -132,6 +152,7 @@ export class FieldScene {
 
     if (radiusChanged) {
       const vr = this.visualRadius();
+      this.unitPool.applyRadius(vr);
       for (const actor of this._actors.values()) actor.applyRadius?.(vr);
       for (const r of this._removing.values()) r.actor.applyRadius?.(vr);
       for (const k of this._balconyKings) k.applyRadius?.(vr);
@@ -157,8 +178,7 @@ export class FieldScene {
 
   resetUnits() {
     for (const a of this._actors.values()) {
-      this.unitRoot.remove(a.root);
-      a.dispose?.();
+      this.unitPool.release(a);
     }
     this._actors.clear();
     this._tracks.clear();
@@ -166,8 +186,7 @@ export class FieldScene {
     this._latestT = 0;
     this._localStep = 0;
     for (const r of this._removing.values()) {
-      this.unitRoot.remove(r.actor.root);
-      r.actor.dispose?.();
+      this.unitPool.release(r.actor);
     }
     this._removing.clear();
     for (const c of this._clouds) {
@@ -277,22 +296,20 @@ export class FieldScene {
         // Vanished without removal event
         const actor = this._actors.get(id);
         if (actor) {
-          this.unitRoot.remove(actor.root);
-          actor.dispose?.();
+          this.unitPool.release(actor);
           this._actors.delete(id);
         }
         this._tracks.delete(id);
       }
     }
 
-    // Spawn new tracks / actors
+    // Spawn new tracks / actors — teleport from pre-warmed pool (no mid-wave builds).
     for (const [id, u] of alive) {
       const metaU = resolve(u);
       const vizKey = `${metaU.rank}:${metaU.escort ? 'e' : 'c'}:${metaU.color}`;
       let actor = this._actors.get(id);
       if (actor && actor._vizKey !== vizKey) {
-        this.unitRoot.remove(actor.root);
-        actor.dispose?.();
+        this.unitPool.release(actor);
         this._actors.delete(id);
         actor = null;
       }
@@ -312,13 +329,20 @@ export class FieldScene {
       }
       if (!actor) {
         const unitR = this.visualRadius(u.radius != null ? +u.radius : this.radius);
-        actor = factory(metaU.rank, metaU.color, u.player, {
-          escort: !!metaU.escort,
-          radius: unitR,
-        });
+        if (this.unitPool.warmed) {
+          actor = this.unitPool.acquire(metaU.rank, metaU.color, u.player, {
+            escort: !!metaU.escort,
+            radius: unitR,
+          });
+        } else {
+          actor = factory(metaU.rank, metaU.color, u.player, {
+            escort: !!metaU.escort,
+            radius: unitR,
+          });
+          this.unitRoot.add(actor.root);
+        }
         actor._vizKey = vizKey;
         actor.applyRadius?.(unitR);
-        this.unitRoot.add(actor.root);
         this._actors.set(id, actor);
         const spawn = this._worldPos(+u.x, +u.y);
         spawn.y = 0.02;
@@ -357,38 +381,23 @@ export class FieldScene {
     return (2 * this.visualRadius() * 3.5) / 32;
   }
 
-  _guessRank(u) {
-    if (u.hits >= 3) return 'ace';
-    if (u.power >= 2.5) return 'ace';
-    if (u.blinkReady) return 'jack';
-    return '8';
-  }
-
   /** Server depth span in world metres. */
   _worldDepth() {
     return (this.maxX - this.minX) * this.vizScale;
   }
 
-  /** Visual road weave — same formula for ribbons and unit placement (world Z). */
-  _roadOffset(z) {
-    // Mild weave: strong sine made lateral motion look drunken between ticks.
-    const k = 1 / this.vizScale;
-    return (
-      Math.sin(z * 0.42 * k) * 0.34 * this.vizScale +
-      Math.sin(z * 0.95 * k + 1.1) * 0.16 * this.vizScale +
-      Math.sin(z * 1.7 * k + 0.4) * 0.07 * this.vizScale
-    );
-  }
-
+  /**
+   * Server (x,y) → world. Same remap as Client/scripts/field_view.gd `_to_world`:
+   * local home at z≈0, enemy at z≈length, lane = server y. No invented pads/weaves.
+   * `vizScale` is a uniform presentation scale only (like camera zoom).
+   */
   _worldPos(sx, sy) {
-    // Remap so local home is near camera (negative Z). Stretch by vizScale.
-    // Do NOT add _roadOffset here — that bent EVERY color onto a sine.
-    // Blue evasive weave already lives in server `y`; yellow/red/green stay straight.
-    let along = this.localPlayer === 1 ? sx - this.minX : this.maxX - sx;
-    // Small constant pad so gate spawns sit just past the wall face.
-    const depth = along * this.vizScale + 0.35 * this.vizScale;
-    const lane = sy * this.vizScale;
-    return new THREE.Vector3(lane, 0.02, depth);
+    const home = this.localPlayer === 1 ? this.minX : this.maxX;
+    const enemy = this.localPlayer === 1 ? this.maxX : this.minX;
+    const length = Math.abs(enemy - home);
+    let along = 0;
+    if (length > 1e-4) along = (sx - home) / (enemy - home);
+    return new THREE.Vector3(sy * this.vizScale, 0.02, along * length * this.vizScale);
   }
 
   _tickPlayback(dt) {
@@ -414,27 +423,17 @@ export class FieldScene {
       const world = this._worldPos(pos.x, pos.y);
       world.y = 0.02;
 
-      // Clamp per-frame travel so a sparse sample gap can't teleport a unit.
-      const pace = Math.max(this._fieldSpeed, 0.2);
-      const maxStep = pace * this.vizScale * Math.max(dt, 1 / 60) * 3.5;
+      // Faithful sample playback — do not invent travel clamps that lag the server.
       let moving = false;
       if (track.lastWx != null) {
-        let dx = world.x - track.lastWx;
-        let dz = world.z - track.lastWz;
-        const dist = Math.hypot(dx, dz);
-        if (dist > maxStep && dist > 1e-4) {
-          const s = maxStep / dist;
-          world.x = track.lastWx + dx * s;
-          world.z = track.lastWz + dz * s;
-          dx = world.x - track.lastWx;
-          dz = world.z - track.lastWz;
-        }
-        moving = Math.hypot(dx, dz) > 0.0004;
+        const dist = Math.hypot(world.x - track.lastWx, world.z - track.lastWz);
+        moving = dist > 0.0004;
       }
       track.lastWx = world.x;
       track.lastWz = world.z;
       actor.root.position.copy(world);
 
+      const pace = Math.max(this._fieldSpeed, 0.01);
       actor.setMoving(moving);
       actor.setSpeed(moving ? Math.min(2.2, 0.6 + pace * 2) : 0);
 
@@ -476,8 +475,9 @@ export class FieldScene {
       if (r.actor.modelRoot) r.actor.modelRoot.scale.setScalar(base * (1 - k * 0.85));
       r.actor.update(dt);
       if (k >= 1) {
-        this.unitRoot.remove(r.actor.root);
-        r.actor.dispose?.();
+        // Restore silhouette scale, then park back in the pool.
+        r.actor.applyRadius?.(r.actor.radius);
+        this.unitPool.release(r.actor);
         this._removing.delete(id);
       }
     }
@@ -596,30 +596,21 @@ export class FieldScene {
 
     this._addGroundMass(depth, width);
     this._addMountains(depth, width);
-    this._addWindingRoads(depth);
+    this._addLaneRoads(depth);
 
     // Walls / castles with balcony kings
     this._addCastle(0, true, depth);
     this._addCastle(depth, false, depth);
 
-    // Gate arches follow road ends
+    // Gates / torches on server gateY lanes (same remap as units — no invented weave)
     for (const gy of this.gateY) {
-      const lane0 = gy * this.vizScale;
-      const lane1 = gy * this.vizScale;
-      const x0 = lane0 + this._roadOffset(0.4 * this.vizScale);
-      const x1 = lane1 + this._roadOffset(depth - 0.4 * this.vizScale);
-      this._addGate(x0, 0.4 * this.vizScale, true);
-      this._addGate(x1, depth - 0.4 * this.vizScale, false);
-    }
-
-    // Torches near gates
-    for (const gy of this.gateY) {
-      const x0 = gy * this.vizScale + this._roadOffset(0.7 * this.vizScale);
-      const x1 = gy * this.vizScale + this._roadOffset(depth - 0.7 * this.vizScale);
-      this._addTorch(x0 - 0.85 * this.vizScale, 0.7 * this.vizScale);
-      this._addTorch(x0 + 0.85 * this.vizScale, 0.7 * this.vizScale);
-      this._addTorch(x1 - 0.85 * this.vizScale, depth - 0.7 * this.vizScale);
-      this._addTorch(x1 + 0.85 * this.vizScale, depth - 0.7 * this.vizScale);
+      const lane = gy * this.vizScale;
+      this._addGate(lane, 0.4 * this.vizScale, true);
+      this._addGate(lane, depth - 0.4 * this.vizScale, false);
+      this._addTorch(lane - 0.85 * this.vizScale, 0.7 * this.vizScale);
+      this._addTorch(lane + 0.85 * this.vizScale, 0.7 * this.vizScale);
+      this._addTorch(lane - 0.85 * this.vizScale, depth - 0.7 * this.vizScale);
+      this._addTorch(lane + 0.85 * this.vizScale, depth - 0.7 * this.vizScale);
     }
 
     this._addRockScatter(depth, width);
@@ -779,25 +770,21 @@ export class FieldScene {
   }
 
   /**
-   * Flat winding sandy roads as axis-aligned voxel tiles.
-   * No TubeGeometry, no long rotated ribbons (those still read as tunnels).
-   * Centerline matches `_roadOffset` / `_worldPos`.
+   * Straight voxel lanes on server gateY (matches Client field_view roads).
+   * No client-invented sine weave — units and roads share the same remap.
    */
-  _addWindingRoads(depth) {
+  _addLaneRoads(depth) {
     const sand = new THREE.MeshLambertMaterial({ color: 0xe8c078 });
     const sandMid = new THREE.MeshLambertMaterial({ color: 0xd4a85a });
-    const grit = new THREE.MeshLambertMaterial({ color: 0xc49848 });
     const curb = new THREE.MeshLambertMaterial({ color: 0x8a6a38 });
 
     const cell = 0.28;
-    const halfW = 0.55; // ~4 cells across
+    const halfW = 0.55;
 
-    for (let li = 0; li < this.gateY.length; li++) {
-      const gy = this.gateY[li];
+    for (const gy of this.gateY) {
+      const xC = gy * this.vizScale;
       const occupied = new Set();
-
       for (let z = 0; z <= depth + 0.01; z += cell * 0.85) {
-        const xC = gy + this._roadOffset(z);
         for (let dx = -halfW; dx <= halfW + 0.001; dx += cell) {
           const wx = xC + dx;
           const ix = Math.round(wx / cell);
@@ -805,29 +792,11 @@ export class FieldScene {
           const key = `${ix},${iz}`;
           if (occupied.has(key)) continue;
           occupied.add(key);
-
-          const cx = ix * cell;
-          const cz = iz * cell;
           const edge = Math.abs(dx) > halfW - cell * 0.6;
           const mat = edge ? curb : (ix + iz) & 1 ? sand : sandMid;
-          // Flush with courtyard — thin flat tile, never a raised tube
-          this._vox(cx, 0.085, cz, cell * 0.96, 0.06, cell * 0.96, mat, {
+          this._vox(ix * cell, 0.085, iz * cell, cell * 0.96, 0.06, cell * 0.96, mat, {
             cast: false,
           });
-        }
-
-        // Sparse grit speckles on the bed
-        if ((Math.round(z / cell) + li) % 5 === 0) {
-          this._vox(
-            xC + (((Math.round(z / cell) & 1) * 2) - 1) * 0.18,
-            0.1,
-            z,
-            cell * 0.7,
-            0.04,
-            cell * 0.7,
-            grit,
-            { cast: false },
-          );
         }
       }
     }
@@ -876,9 +845,10 @@ export class FieldScene {
     // +Z from home wall into the yard; −Z from enemy wall into the yard
     const toField = isHome ? 1 : -1;
 
-    // Wall sizes near Client field_view.gd, scaled with vizScale.
-    const laneSpan = (this.maxY - this.minY) * this.vizScale;
-    const wallW = laneSpan + 1.4 * this.vizScale;
+    // Full left–right barrier: past sand and grass into the mountain shoulders so
+    // perspective never makes the wall look like a walk-around gatehouse.
+    const yardW = (this.maxY - this.minY) * this.vizScale;
+    const wallW = yardW + 14;
     const wallDeep = (isHome ? 0.85 : 0.55) * this.vizScale;
     const wallH = (isHome ? 1.45 : 1.55) * this.vizScale;
     const wall = new THREE.Mesh(new THREE.BoxGeometry(wallW, wallH, wallDeep), stone);
@@ -891,33 +861,34 @@ export class FieldScene {
     this._vox(0, wallH * 0.45, z + toField * (wallDeep * 0.42), wallW - 0.4, wallH * 0.85, 0.2, dark);
 
     // Gate holes on field face
-    const wallRoadZ = isHome ? 0.4 * this.vizScale : this._worldDepth() - 0.4 * this.vizScale;
     for (const gy of this.gateY) {
       const arch = new THREE.Mesh(
         new THREE.BoxGeometry(0.85 * this.vizScale, 0.95 * this.vizScale, 0.45 * this.vizScale),
         new THREE.MeshLambertMaterial({ color: 0x141010 }),
       );
       arch.position.set(
-        gy * this.vizScale + this._roadOffset(wallRoadZ),
+        gy * this.vizScale,
         0.48 * this.vizScale,
         z + toField * 0.18 * this.vizScale,
       );
       this.fieldRoot.add(arch);
     }
 
-    // Merlons along top (gap in center for the balcony seat)
-    for (let i = -3; i <= 3; i++) {
+    // Merlons along the full wall top (gap in center for the balcony seat)
+    const merlonPitch = 1.05;
+    const merlonHalf = Math.floor((wallW * 0.5 - 0.8) / merlonPitch);
+    for (let i = -merlonHalf; i <= merlonHalf; i++) {
       if (Math.abs(i) <= 1) continue;
       const merlon = new THREE.Mesh(
         new THREE.BoxGeometry(0.5, 0.38, wallDeep * 0.75),
         dark,
       );
-      merlon.position.set(i * 1.05, wallH + 0.16, z);
+      merlon.position.set(i * merlonPitch, wallH + 0.16, z);
       merlon.castShadow = true;
       this.fieldRoot.add(merlon);
     }
 
-    // Corner towers
+    // End towers flush with wall ends
     const towerX = wallW * 0.5 - 0.15;
     for (const tx of [-towerX, towerX]) {
       const tower = new THREE.Mesh(new THREE.BoxGeometry(1.05, wallH + 0.85, 1.05), stone);
@@ -929,10 +900,7 @@ export class FieldScene {
       this._vox(tx, wallH + 1.05, z, 0.4, 0.22, 0.4, roof);
     }
 
-    /**
-     * Camera BEHIND home wall. Balcony on wall TOP, overhang INTO the field.
-     * Twin banners flank the king.
-     */
+    // Camera BEHIND home wall. Balcony on wall TOP, overhang INTO the field.
     const balconyZ = z + toField * (wallDeep * 0.35 + 0.55);
     const balconyY = wallH + 0.06;
     const balcony = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.2, 1.35), wood);
@@ -958,28 +926,6 @@ export class FieldScene {
     for (const sx of [-1.2, 1.2]) {
       this._vox(sx, balconyY + 0.26, balconyZ, 0.12, 0.3, 1.15, dark, { cast: false });
     }
-
-    const bannerMat = new THREE.MeshLambertMaterial({
-      color: isHome ? 0xd6453a : 0x3a6fd6,
-    });
-    const gold = new THREE.MeshLambertMaterial({ color: 0xe8c050 });
-    for (const bx of [-1.2, 1.2]) {
-      const hangZ = balconyZ - toField * 0.1;
-      const pole = new THREE.Mesh(new THREE.BoxGeometry(0.08, 1.25, 0.08), woodDark);
-      pole.position.set(bx, balconyY + 0.75, hangZ);
-      const flag = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.85, 0.08), bannerMat);
-      flag.position.set(bx + (bx < 0 ? -0.22 : 0.22), balconyY + 0.45, hangZ);
-      const emblem = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.2, 0.1), gold);
-      emblem.position.set(bx + (bx < 0 ? -0.22 : 0.22), balconyY + 0.45, hangZ + toField * 0.06);
-      this.fieldRoot.add(pole, flag, emblem);
-      this._decorSpin.push({ rot: flag.rotation, speed: isHome ? 0.3 : -0.26 });
-    }
-
-    const sidePole = new THREE.Mesh(new THREE.BoxGeometry(0.08, 1.1, 0.08), woodDark);
-    sidePole.position.set(isHome ? -towerX + 0.35 : towerX - 0.35, wallH * 0.85, z);
-    const sideFlag = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.4, 0.05), bannerMat);
-    sideFlag.position.set(isHome ? -towerX + 0.7 : towerX - 0.7, wallH * 0.95 + 0.2, z);
-    this.fieldRoot.add(sidePole, sideFlag);
 
     this._placeBalconyKing(isHome, balconyZ - toField * 0.1, balconyY + 0.1);
   }

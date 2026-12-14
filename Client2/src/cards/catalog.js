@@ -206,15 +206,13 @@ export function cardKey(color, rank) {
  * @param {string} rank
  */
 export function isLegalPlayInSnapshot(snapshot, color, rank) {
+  // Mirror MatchFlow.fits / Client match.gd _is_legal_play — highlight only.
+  // mustCover does not change fits: covering a six is color-or-rank on the discard.
   if (!snapshot) {
     return false;
   }
   if (isQueen(rank)) {
     return true;
-  }
-  if (snapshot.mustCover) {
-    const sixColor = snapshot.discard?.color;
-    return rank === '6' || color === sixColor;
   }
   const discard = snapshot.discard ?? null;
   const orderedColor = snapshot.orderedColor ?? null;

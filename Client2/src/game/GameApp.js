@@ -40,6 +40,9 @@ export class GameApp {
       this.registry.reset();
       this.scene.resetUnits();
       this.scene.applyField(assign);
+      // Build every deck unit off-camera before the first wave (teleport on spawn).
+      setStatus?.('Сборка армии…');
+      this.scene.warmUnitPool();
       if (!this.hud) {
         this.hud = new Hud(this.hudRoot, {
           onPlay: (color, rank, orderColor) => {
