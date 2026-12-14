@@ -1,9 +1,9 @@
 import * as THREE from 'three';
 import { buildRankModel } from './models.js';
 
-// ~50 voxel tall → ~4.0 world units so helmet/shield read at match camera distance
-const WORLD_SCALE = 0.08;
-const THRONE_SCALE = 0.095;
+// Home wall is ~2.35 tall — marchers must stay clearly shorter (~1.5).
+const WORLD_SCALE = 0.032;
+const THRONE_SCALE = 0.042;
 
 const PARTS = [
   'torso',

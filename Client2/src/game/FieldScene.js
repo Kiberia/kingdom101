@@ -810,8 +810,8 @@ export class FieldScene {
     try {
       const king = new UnitActor('throne', color, isHome ? 1 : 2, { seated: true });
       king.setMoving(false);
-      // Big enough to read as the reference seated king (not a yellow speck)
-      king.root.scale.setScalar(isHome ? 0.11 : 0.1);
+      // Seated king ~1.9 tall — under tower height, still readable on balcony
+      king.root.scale.setScalar(isHome ? 0.048 : 0.045);
       king.root.position.set(0, seatY, balconyZ);
       // Back to camera, face the field
       king.root.rotation.y = isHome ? 0 : Math.PI;
