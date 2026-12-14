@@ -180,12 +180,16 @@ export class UnitActor {
   /**
    * Face march direction in remapped world: local army toward +Z,
    * enemy army toward −Z (toward camera / home).
+   * Only resets limbs when yaw actually changes — re-facing every snapshot
+   * was zeroing the walk cycle and looked erratic.
    */
   facePlayer(unitPlayer, localPlayer) {
     if (this.seated) return;
     const you = localPlayer === 2 ? 2 : 1;
     const mine = (unitPlayer === 2 ? 2 : 1) === you;
-    this.root.rotation.set(0, mine ? 0 : Math.PI, 0);
+    const yaw = mine ? 0 : Math.PI;
+    if (Math.abs(this.root.rotation.y - yaw) < 0.001) return;
+    this.root.rotation.set(0, yaw, 0);
     this._resetLimbPose();
   }
 
@@ -284,8 +288,8 @@ export class UnitActor {
       return;
     }
 
-    // Keep swing modest so limbs stay visually attached to the chunky body
-    const swing = 0.28 * Math.min(1, 0.55 + speed * 0.06);
+    // Keep swing modest so limbs stay attached (large swings read as jitter at match cam)
+    const swing = 0.2 * Math.min(1, 0.55 + speed * 0.06);
     const legL = Math.sin(phase) * swing;
     const legR = Math.sin(phase + Math.PI) * swing;
     const armL = Math.sin(phase + Math.PI) * swing * 0.55;

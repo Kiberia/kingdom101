@@ -91,6 +91,7 @@ export class GameApp {
           return new UnitActor('8', color || 'red', player, withR);
         }
       },
+      { step: snap.step, speed: snap.speed },
     );
     this.hud?.applySnapshot(snap);
   }

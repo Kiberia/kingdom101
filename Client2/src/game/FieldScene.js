@@ -62,6 +62,14 @@ export class FieldScene {
     this._balconyKings = [];
     this._terrainReady = false;
 
+    // Client-style playback: sample buffer + clock one tick behind latest snapshot.
+    /** @type {Map<string, {samples: {t:number,x:number,y:number}[], dying:boolean, dieT:number, reason:string}>} */
+    this._tracks = new Map();
+    this._playbackClock = -1;
+    this._latestT = 0;
+    this._localStep = 0;
+    this._fieldSpeed = 0.6;
+
     this._buildLights();
     this._buildSky();
     this._rebuildTerrain();
@@ -153,6 +161,10 @@ export class FieldScene {
       a.dispose?.();
     }
     this._actors.clear();
+    this._tracks.clear();
+    this._playbackClock = -1;
+    this._latestT = 0;
+    this._localStep = 0;
     for (const r of this._removing.values()) {
       this.unitRoot.remove(r.actor.root);
       r.actor.dispose?.();
@@ -166,91 +178,167 @@ export class FieldScene {
     this._clouds = [];
   }
 
+  _tickSec() {
+    return Math.max(this.stepMs / 1000, 0.05);
+  }
+
+  _delay() {
+    return this._tickSec() + 0.06;
+  }
+
+  _pushSample(track, t, x, y) {
+    const samples = track.samples;
+    const last = samples[samples.length - 1];
+    if (last && Math.abs(last.t - t) < 0.0001) {
+      last.x = x;
+      last.y = y;
+    } else if (!last || t > last.t) {
+      samples.push({ t, x, y });
+    }
+    while (samples.length > 6) samples.shift();
+  }
+
+  _sampleAt(samples, at) {
+    if (!samples.length) return null;
+    const first = samples[0];
+    if (at <= first.t) return { x: first.x, y: first.y };
+    for (let i = 0; i < samples.length - 1; i++) {
+      const a = samples[i];
+      const b = samples[i + 1];
+      if (at <= b.t) {
+        const f = Math.min(1, Math.max(0, (at - a.t) / Math.max(b.t - a.t, 1e-4)));
+        return { x: a.x + (b.x - a.x) * f, y: a.y + (b.y - a.y) * f };
+      }
+    }
+    const last = samples[samples.length - 1];
+    return { x: last.x, y: last.y };
+  }
+
   /**
    * @param {object[]} units snapshot units
    * @param {object[]} removed removal events
    * @param {(unit:object)=>{rank:string,color:string,escort?:boolean}} resolve
    * @param {(rank:string,color:string,player:number,opts?:object)=>import('../voxels/UnitActor.js').UnitActor} factory
+   * @param {{step?: number, speed?: number}} [meta]
    */
-  syncUnits(units, removed, resolve, factory) {
-    const live = new Set();
-    for (const u of units || []) {
-      live.add(u.id);
-      let actor = this._actors.get(u.id);
-      const meta = resolve(u);
-      const vizKey = `${meta.rank}:${meta.escort ? 'e' : 'c'}:${meta.color}`;
+  syncUnits(units, removed, resolve, factory, meta = {}) {
+    if (meta.speed != null) this._fieldSpeed = Math.max(+meta.speed || 0.01, 0.01);
+
+    // Stamp samples with arrival wall-clock, not server step*tick.
+    // Bursty WS ticks sharing the same step (or arriving late) were collapsing
+    // motion into teleports when the playback clock hard-seeked.
+    const now = performance.now() / 1000;
+    const step = meta.step;
+    const sameStep = step != null && step >= 0 && step === this._localStep;
+    if (step != null && step >= 0) this._localStep = step;
+    else this._localStep += 1;
+
+    // Same-step refinements replace the last sample (identical timestamp).
+    const sampleT = sameStep && this._latestT > 0 ? this._latestT : now;
+    if (!sameStep || this._latestT <= 0) this._latestT = now;
+
+    if (this._playbackClock < 0) {
+      this._playbackClock = Math.max(0, this._latestT - this._delay());
+    }
+
+    const alive = new Map();
+    for (const u of units || []) alive.set(String(u.id), u);
+    const gone = new Map();
+    for (const ev of removed || []) {
+      if (ev && ev.id != null) gone.set(String(ev.id), ev);
+    }
+
+    // Update / prune existing tracks
+    for (const [id, track] of [...this._tracks.entries()]) {
+      if (track.dying) continue;
+      if (alive.has(id)) {
+        const u = alive.get(id);
+        this._pushSample(track, sampleT, +u.x, +u.y);
+        track.player = u.player;
+        track.color = u.color;
+        track.hits = u.hits;
+        if (u.radius != null) track.radius = +u.radius;
+      } else if (gone.has(id)) {
+        const ev = gone.get(id);
+        track.dying = true;
+        track.dieT = sampleT;
+        track.reason = String(ev.reason || '');
+        this._pushSample(track, sampleT, +ev.x, +ev.y);
+        if (ev.reason === 'blink') {
+          const actor = this._actors.get(id);
+          if (actor) {
+            actor.root.position.copy(this._worldPos(+ev.x, +ev.y));
+            actor.flashHit(0x88ccff);
+          }
+          track.dying = false;
+          track.dieT = -1;
+        }
+      } else {
+        // Vanished without removal event
+        const actor = this._actors.get(id);
+        if (actor) {
+          this.unitRoot.remove(actor.root);
+          actor.dispose?.();
+          this._actors.delete(id);
+        }
+        this._tracks.delete(id);
+      }
+    }
+
+    // Spawn new tracks / actors
+    for (const [id, u] of alive) {
+      const metaU = resolve(u);
+      const vizKey = `${metaU.rank}:${metaU.escort ? 'e' : 'c'}:${metaU.color}`;
+      let actor = this._actors.get(id);
       if (actor && actor._vizKey !== vizKey) {
         this.unitRoot.remove(actor.root);
         actor.dispose?.();
-        this._actors.delete(u.id);
+        this._actors.delete(id);
         actor = null;
+      }
+      if (!this._tracks.has(id)) {
+        this._tracks.set(id, {
+          samples: [{ t: sampleT, x: +u.x, y: +u.y }],
+          dying: false,
+          dieT: -1,
+          reason: '',
+          player: u.player,
+          color: u.color,
+          hits: u.hits,
+          radius: u.radius != null ? +u.radius : this.radius,
+          lastWx: null,
+          lastWz: null,
+        });
       }
       if (!actor) {
         const unitR = this.visualRadius(u.radius != null ? +u.radius : this.radius);
-        actor = factory(meta.rank, meta.color, u.player, {
-          escort: !!meta.escort,
+        actor = factory(metaU.rank, metaU.color, u.player, {
+          escort: !!metaU.escort,
           radius: unitR,
         });
         actor._vizKey = vizKey;
         actor.applyRadius?.(unitR);
         this.unitRoot.add(actor.root);
-        this._actors.set(u.id, actor);
-        const spawn = this._worldPos(u.x, u.y);
+        this._actors.set(id, actor);
+        const spawn = this._worldPos(+u.x, +u.y);
         spawn.y = 0.02;
         actor.root.position.copy(spawn);
+        actor.root.visible = false;
         actor.facePlayer(u.player, this.localPlayer);
       } else {
-        actor.applyRadius?.(this.visualRadius(u.radius != null ? +u.radius : this.radius));
+        const unitR = this.visualRadius(u.radius != null ? +u.radius : this.radius);
+        if (Math.abs((actor.radius || 0) - unitR) > 1e-6) actor.applyRadius?.(unitR);
       }
-      const pos = this._worldPos(u.x, u.y);
-      pos.y = 0.02;
-      actor.target = pos;
       actor.serverHits = u.hits;
       actor.serverPower = u.power;
-      actor.setMoving(true);
-      actor.setSpeed(1.2);
       actor.facePlayer(u.player, this.localPlayer);
       if (u.color === 'blue') actor.bluePhase = u.bluePhase ?? 0;
-    }
-
-    for (const ev of removed || []) {
-      if (ev.reason === 'blink') {
-        const actor = this._actors.get(ev.id);
-        if (actor) {
-          actor.root.position.copy(this._worldPos(ev.x, ev.y));
-          actor.flashHit(0x88ccff);
-        }
-        continue;
-      }
-      let actor = this._actors.get(ev.id);
-      if (!actor) continue;
-      this._actors.delete(ev.id);
-      const to = this._worldPos(ev.x, ev.y);
-      this._removing.set(ev.id, {
-        actor,
-        to,
-        t: 0,
-        reason: ev.reason,
-        dur: ev.reason === 'collision' ? 0.28 : 0.45,
-      });
-      if (ev.reason === 'collision') {
-        this._spawnCloud(to);
-        actor.flashHit(0xff6644);
-      }
-    }
-
-    for (const [id, actor] of [...this._actors.entries()]) {
-      if (!live.has(id)) {
-        this.unitRoot.remove(actor.root);
-        actor.dispose?.();
-        this._actors.delete(id);
-      }
     }
   }
 
   render() {
     const dt = Math.min(this.clock.getDelta(), 0.05);
-    this._tickActors(dt);
+    this._tickPlayback(dt);
     this._tickRemoving(dt);
     this._tickClouds(dt);
     this._tickDecor(dt);
@@ -283,32 +371,90 @@ export class FieldScene {
 
   /** Visual road weave — same formula for ribbons and unit placement (world Z). */
   _roadOffset(z) {
+    // Mild weave: strong sine made lateral motion look drunken between ticks.
     const k = 1 / this.vizScale;
     return (
-      Math.sin(z * 0.42 * k) * 0.62 * this.vizScale +
-      Math.sin(z * 0.95 * k + 1.1) * 0.28 * this.vizScale +
-      Math.sin(z * 1.7 * k + 0.4) * 0.12 * this.vizScale
+      Math.sin(z * 0.42 * k) * 0.34 * this.vizScale +
+      Math.sin(z * 0.95 * k + 1.1) * 0.16 * this.vizScale +
+      Math.sin(z * 1.7 * k + 0.4) * 0.07 * this.vizScale
     );
   }
 
   _worldPos(sx, sy) {
     // Remap so local home is near camera (negative Z). Stretch by vizScale.
-    const span = this.maxX - this.minX;
+    // Do NOT clamp along — that parked every unit at the same Z until server
+    // x cleared 1.15, then teleported them (read as erratic jumping).
     let along = this.localPlayer === 1 ? sx - this.minX : this.maxX - sx;
-    // Keep marchers clear of balcony overhang / far curtain wall
-    along = Math.min(Math.max(along, 1.15), span - 1.15);
-    const depth = along * this.vizScale;
+    // Small constant pad so gate spawns sit just past the wall face.
+    const depth = along * this.vizScale + 0.35 * this.vizScale;
     const lane = sy * this.vizScale + this._roadOffset(depth);
     return new THREE.Vector3(lane, 0.02, depth);
   }
 
-  _tickActors(dt) {
-    for (const actor of this._actors.values()) {
-      if (actor.target) {
-        const p = actor.root.position;
-        p.lerp(actor.target, 1 - Math.exp(-10 * dt));
-        p.y = 0.02;
+  _tickPlayback(dt) {
+    if (this._latestT <= 0) return;
+    // Derive playback time from wall clock — never accumulate dt / catch-up.
+    // Accumulated clocks drifted under load and then hard-seeked (teleports).
+    const now = performance.now() / 1000;
+    this._playbackClock = Math.min(now - this._delay(), this._latestT);
+    if (this._playbackClock < 0) this._playbackClock = 0;
+
+    for (const [id, track] of [...this._tracks.entries()]) {
+      const samples = track.samples;
+      if (!samples.length) continue;
+      const actor = this._actors.get(id);
+      if (!actor) continue;
+
+      const shown = this._playbackClock >= samples[0].t - 1e-4;
+      actor.root.visible = shown;
+      if (!shown) continue;
+
+      const pos = this._sampleAt(samples, this._playbackClock);
+      if (!pos) continue;
+      const world = this._worldPos(pos.x, pos.y);
+      world.y = 0.02;
+
+      // Clamp per-frame travel so a sparse sample gap can't teleport a unit.
+      const pace = Math.max(this._fieldSpeed, 0.2);
+      const maxStep = pace * this.vizScale * Math.max(dt, 1 / 60) * 3.5;
+      let moving = false;
+      if (track.lastWx != null) {
+        let dx = world.x - track.lastWx;
+        let dz = world.z - track.lastWz;
+        const dist = Math.hypot(dx, dz);
+        if (dist > maxStep && dist > 1e-4) {
+          const s = maxStep / dist;
+          world.x = track.lastWx + dx * s;
+          world.z = track.lastWz + dz * s;
+          dx = world.x - track.lastWx;
+          dz = world.z - track.lastWz;
+        }
+        moving = Math.hypot(dx, dz) > 0.0004;
       }
+      track.lastWx = world.x;
+      track.lastWz = world.z;
+      actor.root.position.copy(world);
+
+      actor.setMoving(moving);
+      actor.setSpeed(moving ? Math.min(2.2, 0.6 + pace * 2) : 0);
+
+      if (track.dying && this._playbackClock >= track.dieT) {
+        if (track.reason === 'collision') {
+          this._spawnCloud(world);
+          actor.flashHit(0xff6644);
+        }
+        this._removing.set(id, {
+          actor,
+          to: world,
+          t: 0,
+          reason: track.reason,
+          dur: track.reason === 'collision' ? 0.28 : 0.45,
+        });
+        this._actors.delete(id);
+        this._tracks.delete(id);
+        continue;
+      }
+
       actor.update(dt);
     }
   }
