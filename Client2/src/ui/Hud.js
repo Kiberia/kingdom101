@@ -337,7 +337,7 @@ export function buildMenu(root, { onStart }) {
       <div class="panel menu-card">
         <div class="brand">Kingdom101</div>
         <div class="brand-sub">Воксельный двор · три ворота · до 101</div>
-        <div class="build-stamp" id="build-stamp">build 713ae53+ · king-on-wall</div>
+        <div class="build-stamp" id="build-stamp">build bind-pose-fix</div>
         <div class="menu-form">
           <label for="player-name-input">Имя полководца</label>
           <input id="player-name-input" maxlength="18" value="Danil" autocomplete="off" />

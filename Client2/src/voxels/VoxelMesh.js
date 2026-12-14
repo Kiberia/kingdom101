@@ -17,14 +17,14 @@ export const PART_NAMES = [
 
 /** Grid-space rotation pivots (voxel coords). Feet center is (32, 0, 32). */
 export const PART_PIVOTS = {
-  torso: new THREE.Vector3(32, 28, 32),
-  head: new THREE.Vector3(32, 44, 32),
-  leftLeg: new THREE.Vector3(29, 16, 32),
-  rightLeg: new THREE.Vector3(35, 16, 32),
-  leftArm: new THREE.Vector3(25, 36, 32),
-  rightArm: new THREE.Vector3(39, 36, 32),
-  weapon: new THREE.Vector3(40, 30, 36),
-  extra: new THREE.Vector3(32, 50, 32),
+  torso: new THREE.Vector3(32, 21, 32),
+  head: new THREE.Vector3(32, 33, 32),
+  leftLeg: new THREE.Vector3(28, 14, 32),
+  rightLeg: new THREE.Vector3(35, 14, 32),
+  leftArm: new THREE.Vector3(24, 26, 32),
+  rightArm: new THREE.Vector3(39, 26, 32),
+  weapon: new THREE.Vector3(40, 20, 32),
+  extra: new THREE.Vector3(32, 20, 32),
 };
 
 /** Shift so model origin = feet at ground center (not grid corner). */

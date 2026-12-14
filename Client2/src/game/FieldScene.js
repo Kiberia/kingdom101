@@ -802,7 +802,7 @@ export class FieldScene {
       const king = new UnitActor('throne', color, isHome ? 1 : 2, { seated: true });
       king.setMoving(false);
       // Big enough to read as the reference seated king (not a yellow speck)
-      king.root.scale.setScalar(isHome ? 0.072 : 0.065);
+      king.root.scale.setScalar(isHome ? 0.11 : 0.1);
       king.root.position.set(0, seatY, balconyZ);
       // Back to camera, face the field
       king.root.rotation.y = isHome ? 0 : Math.PI;
@@ -859,8 +859,8 @@ export class FieldScene {
     const depth = this.maxX - this.minX;
     const midZ = depth * 0.5;
     // Clash Royale over-shoulder: sit just behind the home wall/king, look into yard
-    this.camera.position.set(0, 9.2, -6.8);
-    this.camera.lookAt(0, 1.9, midZ * 0.55);
+    this.camera.position.set(0, 10.5, -8.8);
+    this.camera.lookAt(0, 1.8, midZ * 0.45);
     if (this.sun) {
       this.sun.target.position.set(0, 0, midZ);
       this.scene.add(this.sun.target);

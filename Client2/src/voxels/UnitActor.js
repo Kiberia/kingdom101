@@ -1,9 +1,9 @@
 import * as THREE from 'three';
 import { buildRankModel } from './models.js';
 
-// ~56 voxel tall → ~1.9 world units (must read clearly on lane + video)
-const WORLD_SCALE = 0.042;
-const THRONE_SCALE = 0.055;
+// ~50 voxel tall → ~4.0 world units so helmet/shield read at match camera distance
+const WORLD_SCALE = 0.08;
+const THRONE_SCALE = 0.095;
 
 const PARTS = [
   'torso',
@@ -40,9 +40,13 @@ export class UnitActor {
 
     /** @type {Record<string, THREE.Object3D>} */
     this.parts = {};
+    /** Bind-pose local positions (pivot offsets). NEVER reset these to 0. */
+    this._bindPos = {};
     for (const name of PARTS) {
       const part = this.model.getObjectByName(name);
-      if (part) this.parts[name] = part;
+      if (!part) continue;
+      this.parts[name] = part;
+      this._bindPos[name] = part.position.clone();
     }
 
     /** @type {THREE.Material[]} */
@@ -75,16 +79,22 @@ export class UnitActor {
     this.setPose();
   }
 
-  facePlayer() {
+  /**
+   * Face march direction in remapped world: local army toward +Z,
+   * enemy army toward −Z (toward camera / home).
+   */
+  facePlayer(unitPlayer, localPlayer) {
     if (this.seated) return;
-    this.setPose();
+    const you = localPlayer === 2 ? 2 : 1;
+    const mine = (unitPlayer === 2 ? 2 : 1) === you;
+    this.root.rotation.set(0, mine ? 0 : Math.PI, 0);
+    this._resetLimbPose();
   }
 
   setPose() {
-    if (!this.seated) {
-      this.root.rotation.set(0, 0, 0);
+    if (!this.seated && this.root.rotation.x === 0 && this.root.rotation.z === 0) {
+      // keep yaw from facePlayer
     }
-    // Field remaps so marchers face +Z (enemy). Balcony kings keep set yaw.
     this._resetLimbPose();
   }
 
@@ -93,7 +103,9 @@ export class UnitActor {
       const part = this.parts[name];
       if (!part) continue;
       part.rotation.set(0, 0, 0);
-      part.position.y = 0;
+      const bind = this._bindPos[name];
+      if (bind) part.position.copy(bind);
+      else part.position.set(0, 0, 0);
     }
   }
 
@@ -132,11 +144,13 @@ export class UnitActor {
       }
     }
 
+    const bindY = (name) => this._bindPos[name]?.y ?? 0;
+
     if (this.seated) {
       const breathe = Math.sin(this._time * 1.6) * 0.03;
       if (this.parts.torso) {
         this.parts.torso.rotation.x = breathe;
-        this.parts.torso.position.y = Math.sin(this._time * 1.8) * 0.12;
+        this.parts.torso.position.y = bindY('torso') + Math.sin(this._time * 1.8) * 0.08;
       }
       if (this.parts.head) {
         this.parts.head.rotation.y = Math.sin(this._time * 0.7) * 0.12;
@@ -159,7 +173,7 @@ export class UnitActor {
       const breathe = Math.sin(this._time * 2) * 0.04;
       if (this.parts.torso) {
         this.parts.torso.rotation.x = breathe;
-        this.parts.torso.position.y = Math.sin(this._time * 2.2) * 0.15;
+        this.parts.torso.position.y = bindY('torso') + Math.sin(this._time * 2.2) * 0.1;
       }
       if (this.parts.head) {
         this.parts.head.rotation.x = breathe * 0.35;
@@ -170,11 +184,12 @@ export class UnitActor {
       return;
     }
 
-    const swing = 0.42 * Math.min(1, 0.6 + speed * 0.08);
+    // Keep swing modest so limbs stay visually attached to the chunky body
+    const swing = 0.28 * Math.min(1, 0.55 + speed * 0.06);
     const legL = Math.sin(phase) * swing;
     const legR = Math.sin(phase + Math.PI) * swing;
-    const armL = Math.sin(phase + Math.PI) * swing * 0.65;
-    const armR = Math.sin(phase) * swing * 0.65;
+    const armL = Math.sin(phase + Math.PI) * swing * 0.55;
+    const armR = Math.sin(phase) * swing * 0.55;
 
     if (this.parts.leftLeg) this.parts.leftLeg.rotation.x = legL;
     if (this.parts.rightLeg) this.parts.rightLeg.rotation.x = legR;
@@ -182,18 +197,15 @@ export class UnitActor {
     if (this.parts.rightArm) this.parts.rightArm.rotation.x = armR;
 
     if (this.parts.torso) {
-      this.parts.torso.rotation.x = Math.sin(phase * 2) * 0.07;
-      this.parts.torso.position.y = Math.abs(Math.sin(phase * 2)) * 0.35;
+      this.parts.torso.rotation.x = Math.sin(phase * 2) * 0.04;
+      this.parts.torso.position.y = bindY('torso') + Math.abs(Math.sin(phase * 2)) * 0.12;
     }
     if (this.parts.head) {
-      this.parts.head.rotation.x = Math.sin(phase * 2) * 0.03;
+      this.parts.head.rotation.x = Math.sin(phase * 2) * 0.02;
     }
     if (this.parts.weapon) {
-      this.parts.weapon.rotation.z = armR * 0.35 + Math.sin(phase * 1.3) * 0.08;
-      this.parts.weapon.rotation.x = armR * 0.15;
-    }
-    if (this.parts.extra) {
-      this.parts.extra.rotation.z = Math.sin(phase * 1.1) * 0.05;
+      this.parts.weapon.rotation.z = armR * 0.2;
+      this.parts.weapon.rotation.x = armR * 0.08;
     }
   }
 
