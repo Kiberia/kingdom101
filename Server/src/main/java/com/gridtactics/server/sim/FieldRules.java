@@ -16,14 +16,17 @@ public final class FieldRules {
     public static final double RADIUS = 0.05;
     /** Distance the center travels on each server step. */
     public static final double STEP = 0.05;
-    /** Pace for the opening of a turn ({@code paceOpenMs}). */
-    public static final double SPEED = 0.6;
-    /** Pace after the opening, before the crawl ({@code paceMidMs}). */
-    public static final double MID_SPEED = 0.3;
-    /** Pace for the rest of the turn hourglass — almost still, so waiting is not free. */
-    public static final double CRAWL_SPEED = 0.01;
+    /** Pace while a played card's march window is open ({@code marchMs}). */
+    public static final double SPEED = 0.4;
+    /** Pace while a player is thinking and the march window has ended — field is frozen. */
+    public static final double THINK_SPEED = 0.0;
     /** Pace when the round closes, or when the deck is empty and nobody can play. */
     public static final double FAST_SPEED = 1.8;
+    /**
+     * How long units keep running after a play. Runs in parallel with the next seat's
+     * hourglass / bot wait — that player may act before it ends (spawn waves still lock).
+     */
+    public static final long MARCH_MS = 5000;
     /** Kept in sync with {@code shared/field.json}; unused by the live sweep collider. */
     public static final double CELL = 0.5;
     /** Used by {@link CircleSpawner} motion openings only. */

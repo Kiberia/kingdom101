@@ -21,6 +21,7 @@ public final class CardMatchTest {
         cardTagsMatchCatalogRules();
         deckHasEveryCardOnce();
         dealGivesFourAndTwentyEight();
+        openMatchPlaysHandZero();
         sixFromHandReleasesOneUnit();
         aceJuggernautStatsByColor();
         sixChainBuffsCoveringCard();
@@ -51,7 +52,7 @@ public final class CardMatchTest {
         closedRoundWaitsForUnitsThenKeepsDamage();
         closedRoundWaitsForPendingGateWaves();
         sixAsLastCardReshufflesDiscardBeforeTruce();
-        turnPaceDecaysOpenMidCrawl();
+        playMarchesThenThinkFreezesField();
         timeoutDrawsAndPasses();
         timeoutWithEmptyDeckJustPasses();
         botPlaysFirstLegalCard();
@@ -90,6 +91,7 @@ public final class CardMatchTest {
         gatesSpawnFirstWaveAndQueueRest();
         gateWavesReleaseOnMarch();
         cannotPlayOrDrawWhilePreviousCardIsSpawning();
+        pendingTurnAppliesWhenMarchAlreadyExpired();
         System.out.println("ok");
     }
 
@@ -119,12 +121,8 @@ public final class CardMatchTest {
         contains(json, "\"handSize\": 4");
         contains(json, "\"losingDamage\": 101");
         contains(json, "\"turnSeconds\": 20");
-        contains(json, "\"paceOpenMs\": 5000");
-        contains(json, "\"paceMidMs\": 5000");
         check(CardCatalog.TURN_SECONDS == 20, "hourglass");
-        check(CardCatalog.PACE_OPEN_MS == 5000L, "pace open");
-        check(CardCatalog.PACE_MID_MS == 5000L, "pace mid");
-        check(CardCatalog.PACE_CRAWL_AFTER_MS == 10_000L, "pace crawl after");
+        check(FieldRules.MARCH_MS == 5000L, "march window");
         check(CardCatalog.card("yellow", "6").units() == 1, "six");
         check(CardCatalog.card("blue", "7").units() == 1, "seven");
         check(CardCatalog.card("red", "ace").units() == 1, "ace");
@@ -208,6 +206,18 @@ public final class CardMatchTest {
         check(room.getTurn() == 1, "player 1 starts");
     }
 
+    private static void openMatchPlaysHandZero() {
+        RoomState room = room("open-match");
+        MatchFlow.deal(room);
+        Card opening = room.hand(1).get(0);
+        check(MatchFlow.openMatch(room) == null, "openMatch");
+        check(room.hand(1).size() == 3, "hand lost opening card");
+        check(room.topDiscard() != null, "discard set");
+        check(opening.color().equals(room.topDiscard().color())
+                && opening.rank().equals(room.topDiscard().rank()), "played hand[0]");
+        check(!room.getUnits().isEmpty() || CardCatalog.healsOnFinish(opening), "spawned or saint");
+    }
+
     private static void sixFromHandReleasesOneUnit() {
         RoomState room = room("six");
         room.hand(1).add(CardCatalog.card("yellow", "6"));
@@ -286,12 +296,14 @@ public final class CardMatchTest {
         check(room.getUnits().size() == 1 && room.getUnits().get(0).getHits() == 1, "six unit");
         near(room.getUnits().get(0).getPower(), 1.0, 1e-9);
 
+        finishMarch(room);
         check(MatchFlow.play(room, 1, "blue", "6") == null, "second six");
         check(room.getSixChain() == 2, "chain 2");
         check(room.getUnits().size() == 2, "second six adds one plain unit");
         near(room.getUnits().get(1).getPower(), 1.0, 1e-9);
 
         room.getUnits().clear();
+        finishMarch(room);
         check(MatchFlow.play(room, 1, "blue", "10") == null, "cover with ten");
         check(room.getSixChain() == 0, "chain consumed");
         check(room.getUnits().size() == FieldRules.GATE_COUNT, "first wave of ten");
@@ -314,6 +326,7 @@ public final class CardMatchTest {
         single.hand(2).add(CardCatalog.card("red", "9"));
         check(MatchFlow.play(single, 1, "green", "6") == null, "green six");
         single.getUnits().clear();
+        finishMarch(single);
         check(MatchFlow.play(single, 1, "green", "8") == null, "cover with green eight");
         check(single.getUnits().size() == FieldRules.GATE_COUNT, "first wave");
         for (Circle circle : single.getUnits()) {
@@ -337,6 +350,7 @@ public final class CardMatchTest {
         aceRoom.hand(2).add(CardCatalog.card("red", "9"));
         check(MatchFlow.play(aceRoom, 1, "yellow", "6") == null, "yellow six");
         aceRoom.getUnits().clear();
+        finishMarch(aceRoom);
         check(MatchFlow.play(aceRoom, 1, "yellow", "ace") == null, "yellow ace covers six");
         check(aceRoom.getUnits().size() == 1 && aceRoom.getSixChain() == 0, "one buffed yellow ace");
         check(aceRoom.getUnits().get(0).getHits() == 3, "yellow ace still 3 hits");
@@ -407,6 +421,7 @@ public final class CardMatchTest {
         room.getUnits().add(Circle.between("a", 1, 0, 0, 5, 0));
         room.getUnits().add(Circle.between("b", 2, 5, 1, 0, 1));
         room.setTurn(1);
+        openMarch(room);
         MatchFlow.march(room);
         double tick = FieldRules.SPEED * (FieldRules.STEP_MS / 1000.0);
         near(room.getUnits().get(0).getX(), tick, 1e-9);
@@ -419,6 +434,7 @@ public final class CardMatchTest {
         RoomState room = room("wall");
         room.getUnits().add(Circle.between("a", 1, 5 - FieldRules.STEP, 0, 5, 0));
         room.setTurn(1);
+        openMarch(room);
         MatchFlow.march(room);
         check(room.getUnits().isEmpty(), "left the field");
         check(room.getDamage2() == 1, "player 2 wall");
@@ -429,6 +445,7 @@ public final class CardMatchTest {
     private static void yellowExitDealsHalfDamage() {
         RoomState room = room("yellow-exit");
         room.getUnits().add(Circle.between("y", 1, 5 - FieldRules.STEP, 0, 5, 0, "yellow"));
+        openMarch(room);
         MatchFlow.march(room);
         check(room.getUnits().isEmpty(), "left");
         near(room.getDamage2(), 0.5, 1e-9);
@@ -440,13 +457,14 @@ public final class CardMatchTest {
         room.setDamage1(3);
         room.getUnits().add(Circle.between("g", 1, 0, 0, 5, 0, "green"));
         room.getUnits().get(0).setX(5 - FieldRules.STEP);
+        openMarch(room);
         MatchFlow.march(room);
         check(room.getUnits().size() == 1, "turns for home");
         check(room.getUnits().get(0).isReturning(), "returning");
         near(room.getDamage2(), 0.0, 1e-9);
         near(room.getDamage1(), 3.0, 1e-9);
         check(Removal.TURN.equals(room.getRemoved().get(0).reason()), "turn notice");
-        for (int i = 0; i < 40 && !room.getUnits().isEmpty(); i++) {
+        for (int i = 0; i < 80 && !room.getUnits().isEmpty(); i++) {
             MatchFlow.march(room);
         }
         check(room.getUnits().isEmpty(), "despawns at home");
@@ -459,6 +477,7 @@ public final class CardMatchTest {
         room.setDamage2(100);
         room.getUnits().add(Circle.between("a", 1, 5 - FieldRules.STEP, 0, 5, 0));
         room.setTurn(1);
+        openMarch(room);
         MatchFlow.march(room);
         check(room.getDamage2() == 101, "threshold");
         check("1".equals(room.getWinner()), "player 1 wins");
@@ -471,6 +490,7 @@ public final class CardMatchTest {
         room.setDamage2(100);
         room.getUnits().add(Circle.between("a", 1, 5 - FieldRules.STEP, 1, 5, 1));
         room.getUnits().add(Circle.between("b", 2, FieldRules.STEP, -1, 0, -1));
+        openMarch(room);
         MatchFlow.march(room);
         check(room.getDamage1() == 101 && room.getDamage2() == 101, "both crossed 101");
         check(room.getPhase() == GamePhase.GAMEOVER, "match ended");
@@ -485,6 +505,7 @@ public final class CardMatchTest {
         room.hand(2).add(CardCatalog.card("blue", "9"));
         room.getUnits().add(Circle.between("a", 1, 12 - FieldRules.STEP, 1, 12, 1));
         room.getUnits().add(Circle.between("b", 2, 2.0, -1, 0, -1));
+        openMarch(room);
         MatchFlow.march(room);
         check(room.getDamage2() == 101 && room.getDamage1() == 100, "player 2 hit 101 first");
         check(room.getPhase() == GamePhase.BATTLE, "waits for remaining unit on field");
@@ -528,6 +549,7 @@ public final class CardMatchTest {
         green.beginReturn();
         green.setX(12 - 1.5);
         room.getUnits().add(green);
+        openMarch(room);
         MatchFlow.march(room);
         check(room.getDamage2() == 101, "crossed 101");
         check(room.isRoundClosed() && room.getPhase() == GamePhase.BATTLE, "closed, green still running home");
@@ -794,27 +816,31 @@ public final class CardMatchTest {
         check(!room.isRoundClosed(), "round stays open");
     }
 
-    private static void turnPaceDecaysOpenMidCrawl() {
+    private static void playMarchesThenThinkFreezesField() {
         RoomState room = room("pace");
-        long now = System.currentTimeMillis();
-        room.beginTurn(now);
-        room.getUnits().add(Circle.between("a", 1, 0, 0, 5, 0));
+        room.hand(1).add(CardCatalog.card("yellow", "7"));
+        room.hand(1).add(CardCatalog.card("blue", "6"));
+        room.hand(2).add(CardCatalog.card("red", "9"));
+        room.getDeck().add(CardCatalog.card("green", "8"));
+        room.getDeck().add(CardCatalog.card("red", "8"));
+        room.getDeck().add(CardCatalog.card("blue", "8"));
+        check(MatchFlow.play(room, 1, "yellow", "7") == null, "play");
+        check(MatchFlow.isMarching(room), "march window open");
+        check(room.getTurn() == 1, "saboteur keeps the seat during march");
+        check(MatchFlow.draw(room, 1) == null, "draw allowed while marching");
         MatchFlow.march(room);
-        double openTick = FieldRules.SPEED * (FieldRules.STEP_MS / 1000.0);
-        double midTick = FieldRules.MID_SPEED * (FieldRules.STEP_MS / 1000.0);
-        double crawlTick = FieldRules.CRAWL_SPEED * (FieldRules.STEP_MS / 1000.0);
-        near(room.getUnits().get(0).getX(), openTick, 1e-6);
-        check(Math.abs(room.getSpeed() - FieldRules.SPEED) < 1e-9, "open pace");
+        check(Math.abs(room.getSpeed() - FieldRules.SPEED) < 1e-9, "march pace");
+        check(room.getUnits().get(0).getX() > 0, "units advance during march");
 
-        room.beginTurn(now - CardCatalog.PACE_OPEN_MS - 1);
-        MatchFlow.march(room);
-        near(room.getUnits().get(0).getX(), openTick + midTick, 1e-6);
-        check(Math.abs(room.getSpeed() - FieldRules.MID_SPEED) < 1e-9, "mid pace");
-
-        room.beginTurn(now - CardCatalog.PACE_CRAWL_AFTER_MS - 1);
-        MatchFlow.march(room);
-        near(room.getUnits().get(0).getX(), openTick + midTick + crawlTick, 1e-6);
-        check(Math.abs(room.getSpeed() - FieldRules.CRAWL_SPEED) < 1e-9, "crawl pace");
+        finishMarch(room);
+        check(!MatchFlow.isResolving(room), "resolve done");
+        check(room.getTurn() == 1, "saboteur still has the seat");
+        long thinkAt = System.currentTimeMillis();
+        room.beginTurn(thinkAt);
+        double before = room.getUnits().get(0).getX();
+        MatchFlow.march(room, thinkAt);
+        near(room.getUnits().get(0).getX(), before, 1e-9);
+        check(Math.abs(room.getSpeed() - FieldRules.THINK_SPEED) < 1e-9, "think freezes field");
     }
 
     private static void timeoutDrawsAndPasses() {
@@ -877,6 +903,7 @@ public final class CardMatchTest {
         check(MatchFlow.SEVEN.equals(room.getNotice()), "notice");
         check(!room.isDrewThisTurn(), "active player gets a fresh turn and may draw again");
         check(MatchFlow.NOT_YOUR_TURN.equals(MatchFlow.draw(room, 2)), "opponent is skipped");
+        finishMarch(room);
         check(MatchFlow.draw(room, 1) == null, "active player may draw on the extra turn");
     }
 
@@ -906,6 +933,7 @@ public final class CardMatchTest {
         check(room.getTurn() == 1, "turn waits until commander spawns");
         MatchFlow.march(room);
         check(room.getPendingSpawns().isEmpty() && room.getUnits().size() == 4, "commander stepped out");
+        finishMarch(room);
         check(room.getTurn() == 2, "turn passes to the opponent once retinue finished spawning");
         check(room.hand(2).size() == 6, "opponent took five");
         check(room.getDeck().size() == 1, "five left the deck");
@@ -925,6 +953,7 @@ public final class CardMatchTest {
         check(MatchFlow.PLAYED.equals(room.getNotice()), "plain play");
         check(room.getTurn() == 1 && MatchFlow.isSpawning(room), "waiting for commander wave");
         MatchFlow.march(room);
+        finishMarch(room);
         check(room.getTurn() == 2, "turn passes once commander spawns");
     }
 
@@ -1006,6 +1035,7 @@ public final class CardMatchTest {
                     "retinue converges on one enemy wall point");
         }
         near(blueRoom.getUnits().get(1).getDestY(), commander.getDestY(), 1e-9);
+        finishMarch(blueRoom);
         check(blueRoom.getTurn() == 2, "turn passes after commander spawns");
 
         RoomState yellowRoom = room("king-retinue-yellow");
@@ -1030,6 +1060,7 @@ public final class CardMatchTest {
         sixKing.hand(2).add(CardCatalog.card("blue", "9"));
         check(MatchFlow.play(sixKing, 1, "green", "6") == null, "play green six");
         sixKing.getUnits().clear();
+        finishMarch(sixKing);
         check(MatchFlow.play(sixKing, 1, "green", "king") == null, "cover six with green king");
         MatchFlow.march(sixKing);
         check(sixKing.getUnits().size() == 4, "all 4 units spawned");
@@ -1056,11 +1087,10 @@ public final class CardMatchTest {
         check(MatchFlow.ACE.equals(room.getNotice()), "notice");
         check(room.hand(2).size() == 1, "opponent draws nothing");
         check(MatchFlow.NOT_YOUR_TURN.equals(MatchFlow.play(room, 2, "red", "9")), "opponent is skipped");
+        finishMarch(room);
         check(MatchFlow.play(room, 1, "red", "8") == null, "second move");
         check(room.getTurn() == 1 && MatchFlow.isSpawning(room), "turn stays until red 8 finishes spawning");
-        while (MatchFlow.isSpawning(room)) {
-            MatchFlow.march(room);
-        }
+        finishMarch(room);
         check(room.getTurn() == 2, "then the opponent");
     }
 
@@ -1076,14 +1106,13 @@ public final class CardMatchTest {
         check(room.isMustCover(), "the six waits for a cover");
         check(MatchFlow.SIX.equals(room.getNotice()), "notice");
         check(MatchFlow.NOT_YOUR_TURN.equals(MatchFlow.play(room, 2, "green", "9")), "opponent waits");
+        finishMarch(room);
         check(MatchFlow.MUST_PLAY.equals(MatchFlow.draw(room, 1)), "no draw while a cover is in hand");
         check(MatchFlow.ILLEGAL_CARD.equals(MatchFlow.play(room, 1, "red", "8")), "the cover must fit the six");
         check(MatchFlow.play(room, 1, "blue", "9") == null, "cover");
         check(!room.isMustCover(), "covered");
         check(room.getTurn() == 1 && MatchFlow.isSpawning(room), "turn waits for blue 9 waves");
-        while (MatchFlow.isSpawning(room)) {
-            MatchFlow.march(room);
-        }
+        finishMarch(room);
         check(room.getTurn() == 2, "then the opponent");
     }
 
@@ -1097,12 +1126,14 @@ public final class CardMatchTest {
         room.getDeck().add(CardCatalog.card("blue", "jack"));
         room.getDeck().add(CardCatalog.card("red", "10"));
         check(MatchFlow.play(room, 1, "blue", "6") == null, "play");
+        finishMarch(room);
         check(MatchFlow.draw(room, 1) == null, "first draw");
         check(MatchFlow.draw(room, 1) == null, "second draw is allowed while covering");
         check(MatchFlow.draw(room, 1) == null, "third draw brings the blue jack");
         check(MatchFlow.MUST_PLAY.equals(MatchFlow.draw(room, 1)), "the jack fits, so it must be played");
         check(room.getDeck().size() == 1, "three cards drawn");
         check(MatchFlow.play(room, 1, "blue", "jack") == null, "cover with the drawn card");
+        finishMarch(room);
         check(room.getTurn() == 2 && !room.isMustCover(), "turn passes");
     }
 
@@ -1113,6 +1144,7 @@ public final class CardMatchTest {
         room.getDeck().add(CardCatalog.card("green", "7"));
         room.getDeck().add(CardCatalog.card("blue", "9"));
         check(MatchFlow.play(room, 1, "blue", "6") == null, "play");
+        finishMarch(room);
         check(!MatchFlow.truce(room), "the six still has to be covered");
         check(!room.isRoundClosed(), "round open");
         check(MatchFlow.draw(room, 1) == null && MatchFlow.draw(room, 1) == null, "draws to the blue nine");
@@ -1128,13 +1160,14 @@ public final class CardMatchTest {
         room.getDeck().add(CardCatalog.card("blue", "king"));
         room.getDeck().add(CardCatalog.card("green", "8"));
         check(MatchFlow.play(room, 1, "blue", "6") == null, "play");
+        finishMarch(room);
         MatchFlow.timeout(room);
         check("king".equals(room.topDiscard().rank()), "the drawn king covered the six");
         check(room.hand(1).size() == 1 && "7".equals(room.hand(1).get(0).rank()), "the red seven stays");
         check(room.getDeck().size() == 1, "drew two");
         check(!room.isMustCover(), "six is covered");
         check(room.getTurn() == 1 && MatchFlow.isSpawning(room), "king commander still queued");
-        MatchFlow.march(room);
+        finishMarch(room);
         check(room.getTurn() == 2, "turn passes once king commander spawns");
     }
 
@@ -1144,6 +1177,7 @@ public final class CardMatchTest {
         room.hand(1).add(CardCatalog.card("red", "8"));
         room.hand(2).add(CardCatalog.card("green", "9"));
         check(MatchFlow.play(room, 1, "blue", "6") == null, "play");
+        finishMarch(room);
         check(MatchFlow.EMPTY_DECK.equals(MatchFlow.draw(room, 1)), "nothing to draw");
         MatchFlow.timeout(room);
         check(room.getTurn() == 2 && !room.isMustCover(), "turn passes");
@@ -1164,6 +1198,7 @@ public final class CardMatchTest {
         check("green".equals(room.getOrderedColor()), "green ordered");
         check(MatchFlow.QUEEN.equals(room.getNotice()), "notice");
         check(room.getUnits().size() == 1, "queen spawns one unit");
+        finishMarch(room);
         check(room.getTurn() == 2, "turn passes");
         check(MatchFlow.ILLEGAL_CARD.equals(MatchFlow.play(room, 2, "yellow", "9")), "the queen's own color is gone");
         check(MatchFlow.play(room, 2, "green", "7") == null, "the ordered color");
@@ -1178,8 +1213,10 @@ public final class CardMatchTest {
         room.hand(2).add(CardCatalog.card("red", "queen"));
         room.hand(2).add(CardCatalog.card("blue", "7"));
         check(MatchFlow.play(room, 1, "yellow", "queen", "green") == null, "first queen");
+        finishMarch(room);
         check(MatchFlow.play(room, 2, "red", "queen", "blue") == null, "a queen goes on any order");
         check("blue".equals(room.getOrderedColor()), "the new order");
+        finishMarch(room);
         check(MatchFlow.play(room, 1, "blue", "9") == null, "blue now fits");
     }
 
@@ -1193,6 +1230,7 @@ public final class CardMatchTest {
         check(MatchFlow.firstLegal(room, 1) != null, "the queen fits a blue six");
         check(MatchFlow.MUST_PLAY.equals(MatchFlow.draw(room, 1)), "so no drawing");
         check(MatchFlow.play(room, 1, "red", "queen", "green") == null, "the queen covers the six");
+        finishMarch(room);
         check(!room.isMustCover() && room.getTurn() == 2, "covered, turn passes");
         check("green".equals(room.getOrderedColor()), "green ordered");
     }
@@ -1235,9 +1273,11 @@ public final class CardMatchTest {
         room.hand(2).add(CardCatalog.card("yellow", "10"));
         room.hand(2).add(CardCatalog.card("red", "8"));
         check(MatchFlow.play(room, 1, "red", "6") == null, "first six");
+        finishMarch(room);
         check(MatchFlow.play(room, 1, "blue", "6") == null, "second six");
         check(room.getSixChain() == 2, "two sixes stacked");
         check(room.getUnits().size() == 2, "two six units on field");
+        finishMarch(room);
         check(MatchFlow.play(room, 1, "green", "queen") == null, "finish on queen after two sixes");
         check(room.getUnits().size() == 2, "finishing queen adds no unit");
         check(room.getOrderedColor() == null, "no color order");
@@ -1464,10 +1504,12 @@ public final class CardMatchTest {
         check(MatchFlow.isSpawning(room) && room.getTurn() == 1, "still spawning after wave 2, turn not passed yet");
         MatchFlow.march(room);
         check(!MatchFlow.isSpawning(room), "spawning cleared on final wave");
-        check(room.getTurn() == 2, "turn passes to player 2 once all waves left the gates");
+        check(MatchFlow.isMarching(room), "march continues after spawn");
+        check(room.getTurn() == 2, "turn passes once spawn finishes (march still running)");
         RoomMessage ready = RoomMessage.state(room, 2);
-        check(!ready.isSpawning() && ready.isYourTurn() && ready.isCanPlay(), "player 2 may now play");
-        check(MatchFlow.play(room, 2, "yellow", "10") == null, "play succeeds once previous card finished spawning");
+        check(!ready.isSpawning() && ready.isMarching() && ready.isYourTurn() && ready.isCanPlay(),
+                "player 2 may play during concurrent march");
+        check(MatchFlow.play(room, 2, "yellow", "10") == null, "play succeeds during march");
         check(MatchFlow.isSpawning(room) && room.getTurn() == 2, "turn stays with player 2 while ten spawns");
 
         RoomState extraTurn = room("spawn-lock-seven-king");
@@ -1479,17 +1521,54 @@ public final class CardMatchTest {
         check(extraTurn.getTurn() == 1 && !MatchFlow.isSpawning(extraTurn),
                 "seven spawns 1 unit immediately and keeps turn");
         check(extraTurn.getUnits().size() == 1, "one blue unit on field");
+        finishMarch(extraTurn);
         check(MatchFlow.play(extraTurn, 1, "blue", "king") == null, "blue king plays on extra turn");
         check(extraTurn.getTurn() == 1 && MatchFlow.isSpawning(extraTurn), "waiting for commander wave");
-        MatchFlow.march(extraTurn);
+        finishMarch(extraTurn);
         check(extraTurn.getTurn() == 2, "turn passes once commander spawns");
         near(extraTurn.getUnits().get(0).getPower(), 1.5, 1e-9);
+    }
+
+    /**
+     * Pending seat unlocks when spawn waves finish — even while the march countdown still runs.
+     */
+    private static void pendingTurnAppliesWhenMarchAlreadyExpired() {
+        RoomState room = room("pending-spawn-unlock");
+        room.hand(1).add(CardCatalog.card("yellow", "8"));
+        room.hand(1).add(CardCatalog.card("blue", "6"));
+        room.hand(2).add(CardCatalog.card("red", "9"));
+        check(MatchFlow.play(room, 1, "yellow", "8") == null, "play yellow eight");
+        check(room.getPendingNextTurn() == 2, "player 2 seat pending");
+        int guard = 0;
+        while (MatchFlow.isSpawning(room) && guard++ < 200) {
+            MatchFlow.march(room);
+        }
+        check(!MatchFlow.isSpawning(room), "waves done");
+        check(room.getPendingNextTurn() == 0, "pending consumed on spawn unlock");
+        check(room.getTurn() == 2, "turn is player 2 during march");
+        check(MatchFlow.isMarching(room), "march still open");
+    }
+
+    /** Drain spawn waves, end the march window, and apply a pending turn handoff. */
+    private static void finishMarch(RoomState room) {
+        int guard = 0;
+        while (MatchFlow.isSpawning(room) && guard++ < 200) {
+            MatchFlow.march(room);
+        }
+        long now = System.currentTimeMillis();
+        room.setMarchUntilMs(0);
+        MatchFlow.march(room, now);
     }
 
     private static RoomState room(String id) {
         return new RoomState("room-" + id, List.of(
                 new PlayerInfo("p1", "ada", 1),
                 new PlayerInfo("p2", "bob", 2)));
+    }
+
+    /** Open a march window so unit-only tests move at field speed. */
+    private static void openMarch(RoomState room) {
+        MatchFlow.startMarch(room, System.currentTimeMillis());
     }
 
     private static boolean isGateY(double y) {

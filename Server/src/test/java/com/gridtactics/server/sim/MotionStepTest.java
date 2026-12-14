@@ -359,10 +359,9 @@ public final class MotionStepTest {
         contains(json, "\"destMaxY\": 2.5");
         contains(json, "\"radius\": 0.05");
         contains(json, "\"step\": 0.05");
-        contains(json, "\"speed\": 0.6");
-        contains(json, "\"midSpeed\": 0.3");
-        contains(json, "\"crawlSpeed\": 0.01");
+        contains(json, "\"speed\": 0.4");
         contains(json, "\"fastSpeed\": 1.8");
+        contains(json, "\"marchMs\": 5000");
         contains(json, "\"cell\": 0.5");
         contains(json, "\"unitsPerPlayer\": 4");
         contains(json, "\"stepMs\": 250");
@@ -390,10 +389,10 @@ public final class MotionStepTest {
         check(FieldRules.DEST_MIN_Y == -2.5 && FieldRules.DEST_MAX_Y == 2.5, "dest y");
         check(FieldRules.RADIUS == 0.05, "radius");
         check(FieldRules.STEP == 0.05, "step");
-        check(FieldRules.SPEED == 0.6, "speed");
-        check(FieldRules.MID_SPEED == 0.3, "mid");
-        check(FieldRules.CRAWL_SPEED == 0.01, "crawl");
+        check(FieldRules.SPEED == 0.4, "speed");
+        check(FieldRules.THINK_SPEED == 0.0, "think");
         check(FieldRules.FAST_SPEED == 1.8, "fast");
+        check(FieldRules.MARCH_MS == 5000L, "march ms");
         check(FieldRules.STEP_MS == 250, "step ms");
         check(Math.abs(FieldRules.STEP / (FieldRules.STEP_MS / 1000.0) - 0.2) < 1e-9, "one step per tick");
         check(FieldRules.CELL == 0.5, "cell");

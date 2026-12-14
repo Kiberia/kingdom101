@@ -56,13 +56,7 @@ public class RoomService {
 
     public void startRoom(RoomState room) {
         synchronized (room) {
-            MatchFlow.deal(room);
-            room.setPhase(GamePhase.BATTLE);
-            room.setStep(0);
-            room.setRemoved(List.of());
-            room.setTurn(1);
-            resolveStuck(room);
-            handOff(room);
+            bootstrapBattle(room);
             pushState(room);
             ScheduledFuture<?> future = scheduler.scheduleAtFixedRate(
                     () -> tick(room.getRoomId()),
@@ -71,6 +65,22 @@ public class RoomService {
                     TimeUnit.MILLISECONDS);
             tickTimers.put(room.getRoomId(), future);
         }
+    }
+
+    /** One server field tick (package-visible for handoff tests). */
+    void stepBattleTick(String roomId) {
+        tick(roomId);
+    }
+
+    private void bootstrapBattle(RoomState room) {
+        MatchFlow.deal(room);
+        room.setPhase(GamePhase.BATTLE);
+        room.setStep(0);
+        room.setRemoved(List.of());
+        room.setTurn(1);
+        MatchFlow.openMatch(room);
+        resolveStuck(room);
+        handOff(room);
     }
 
     private void tick(String roomId) {
@@ -88,12 +98,16 @@ public class RoomService {
                 cancelBot(roomId);
                 return;
             }
-            boolean wasSpawning = MatchFlow.isSpawning(room);
-            boolean hadFieldActivity = !room.getUnits().isEmpty() || wasSpawning;
+            // Spawn lock → think: pendingNextTurn clears when waves finish (march may continue).
+            // Catch the edge even if it lands between 250ms ticks.
+            boolean spawnLock = MatchFlow.isSpawning(room) || room.getPendingNextTurn() != 0;
+            boolean hadFieldActivity = !room.getUnits().isEmpty() || spawnLock
+                    || MatchFlow.isMarching(room);
             int prevRound = room.getRound();
             int prevTurn = room.getTurn();
             boolean prevClosed = room.isRoundClosed();
             double prevSpeed = room.getSpeed();
+            long prevDeadline = room.getTurnDeadlineMs();
 
             MatchFlow.march(room);
             if (room.getPhase() == GamePhase.BATTLE) {
@@ -104,23 +118,26 @@ public class RoomService {
                 int round = room.getRound();
                 MatchFlow.settle(room);
                 if (room.getPhase() == GamePhase.BATTLE && room.getRound() != round) {
-                    resolveStuck(room);
-                    handOff(room);
+                    afterResolve(room);
                 } else if (room.getPhase() == GamePhase.BATTLE && !room.isRoundClosed()
-                        && wasSpawning && !MatchFlow.isSpawning(room)) {
-                    resolveStuck(room);
-                    handOff(room);
+                        && spawnLock
+                        && !MatchFlow.isSpawning(room)
+                        && room.getPendingNextTurn() == 0) {
+                    afterResolve(room);
                 }
+                ensureThinker(room);
             }
             boolean changed = hadFieldActivity
                     || !room.getUnits().isEmpty()
                     || !room.getRemoved().isEmpty()
                     || MatchFlow.isSpawning(room)
+                    || MatchFlow.isMarching(room)
                     || room.getPhase() != GamePhase.BATTLE
                     || room.getRound() != prevRound
                     || room.getTurn() != prevTurn
                     || room.isRoundClosed() != prevClosed
-                    || Math.abs(room.getSpeed() - prevSpeed) > 1e-9;
+                    || Math.abs(room.getSpeed() - prevSpeed) > 1e-9
+                    || room.getTurnDeadlineMs() != prevDeadline;
             if (changed) {
                 pushState(room);
             }
@@ -179,6 +196,41 @@ public class RoomService {
         }
     }
 
+    /** Field resolve finished (or a new round dealt): open the thinker for the active seat. */
+    private void afterResolve(RoomState room) {
+        // Bot draw/play is handled in botPlay(); resolveStuck here can pass the seat back
+        // to the human before the bot timer ever fires.
+        if (!(room.isVsBot() && room.getTurn() == room.getBotPlayerNumber())) {
+            resolveStuck(room);
+        }
+        handOff(room);
+    }
+
+    /**
+     * After spawn unlock, make sure the active seat has a think timer (human hourglass or bot wait).
+     * March may still be running in parallel. Idempotent for in-flight schedules.
+     */
+    private void ensureThinker(RoomState room) {
+        if (room.getPhase() != GamePhase.BATTLE || room.isRoundClosed() || MatchFlow.isSpawning(room)) {
+            return;
+        }
+        if (room.getPendingNextTurn() != 0) {
+            return;
+        }
+        if (room.isVsBot() && room.getTurn() == room.getBotPlayerNumber()) {
+            ScheduledFuture<?> pending = botTurns.get(room.getRoomId());
+            if (pending != null && !pending.isDone()) {
+                return;
+            }
+        } else {
+            ScheduledFuture<?> pending = hourglasses.get(room.getRoomId());
+            if (pending != null && !pending.isDone()) {
+                return;
+            }
+        }
+        handOff(room);
+    }
+
     /** Human turns get an hourglass. The bot, when it is to move, plays one legal card. */
     private void handOff(RoomState room) {
         if (room.getPhase() != GamePhase.BATTLE || room.isRoundClosed() || MatchFlow.isSpawning(room)) {
@@ -201,6 +253,10 @@ public class RoomService {
         cancelBot(room.getRoomId());
         if (!MatchFlow.canPlay(room, room.getTurn()) && !MatchFlow.canDraw(room)) {
             room.setTurnDeadlineMs(0);
+            MatchFlow.pass(room);
+            if (room.getPhase() == GamePhase.BATTLE && !room.isRoundClosed() && !MatchFlow.isSpawning(room)) {
+                handOff(room);
+            }
             return;
         }
         long wait = CardCatalog.BOT_MIN_MS + room.getRandom().nextInt(CardCatalog.BOT_MAX_MS - CardCatalog.BOT_MIN_MS + 1);

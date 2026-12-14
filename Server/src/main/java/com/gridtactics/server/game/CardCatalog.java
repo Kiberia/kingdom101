@@ -18,12 +18,6 @@ public final class CardCatalog {
     public static final int LOSING_DAMAGE = 101;
     public static final int TURN_SECONDS = 20;
     public static final long TURN_MS = TURN_SECONDS * 1000L;
-    /** Opening of a turn: units move at {@link com.gridtactics.server.sim.FieldRules#SPEED}. */
-    public static final long PACE_OPEN_MS = 5_000L;
-    /** Next phase after the opening: units move at {@link com.gridtactics.server.sim.FieldRules#MID_SPEED}. */
-    public static final long PACE_MID_MS = 5_000L;
-    /** Elapsed turn time at which the crawl pace begins. */
-    public static final long PACE_CRAWL_AFTER_MS = PACE_OPEN_MS + PACE_MID_MS;
     public static final int BOT_MIN_MS = 3000;
     public static final int BOT_MAX_MS = 7000;
 

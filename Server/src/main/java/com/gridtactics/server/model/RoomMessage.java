@@ -30,6 +30,8 @@ public class RoomMessage {
     private boolean mustCover;
     private int sixChain;
     private boolean spawning;
+    private boolean marching;
+    private long marchUntilMs;
     private boolean roundClosed;
     private double minX;
     private double maxX;
@@ -38,9 +40,8 @@ public class RoomMessage {
     private double cell;
     private double radius;
     private double speed;
-    private double midSpeed;
-    private double crawlSpeed;
     private double fastSpeed;
+    private long marchMs;
     private long stepMs;
     private List<Double> gateY;
     private long waveGapMs;
@@ -64,7 +65,11 @@ public class RoomMessage {
         message.you = playerNumber;
         message.yourTurn = room.getPhase() == GamePhase.BATTLE && room.getTurn() == playerNumber;
         message.spawning = MatchFlow.isSpawning(room);
-        message.canPlay = message.yourTurn && !message.spawning && MatchFlow.canPlay(room, playerNumber);
+        message.marching = MatchFlow.isMarching(room);
+        message.marchUntilMs = room.getMarchUntilMs();
+        // March runs with the think timer; only spawn waves lock the hand.
+        message.canPlay = message.yourTurn && !message.spawning
+                && MatchFlow.canPlay(room, playerNumber);
         message.damage1 = room.getDamage1();
         message.damage2 = room.getDamage2();
         message.losingDamage = CardCatalog.LOSING_DAMAGE;
@@ -89,9 +94,8 @@ public class RoomMessage {
         message.cell = FieldRules.CELL;
         message.radius = FieldRules.RADIUS;
         message.speed = room.getSpeed();
-        message.midSpeed = FieldRules.MID_SPEED;
-        message.crawlSpeed = FieldRules.CRAWL_SPEED;
         message.fastSpeed = FieldRules.FAST_SPEED;
+        message.marchMs = FieldRules.MARCH_MS;
         message.stepMs = FieldRules.STEP_MS;
         message.gateY = List.of(FieldRules.GATE_Y[0], FieldRules.GATE_Y[1], FieldRules.GATE_Y[2]);
         message.waveGapMs = FieldRules.WAVE_GAP_MS;
@@ -151,16 +155,12 @@ public class RoomMessage {
         return speed;
     }
 
-    public double getMidSpeed() {
-        return midSpeed;
-    }
-
-    public double getCrawlSpeed() {
-        return crawlSpeed;
-    }
-
     public double getFastSpeed() {
         return fastSpeed;
+    }
+
+    public long getMarchMs() {
+        return marchMs;
     }
 
     public long getStepMs() {
@@ -269,6 +269,14 @@ public class RoomMessage {
 
     public boolean isSpawning() {
         return spawning;
+    }
+
+    public boolean isMarching() {
+        return marching;
+    }
+
+    public long getMarchUntilMs() {
+        return marchUntilMs;
     }
 
     public boolean isRoundClosed() {

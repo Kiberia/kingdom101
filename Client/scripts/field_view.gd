@@ -35,8 +35,11 @@ var _backdrop: MeshInstance3D
 var _meshes := {} # id -> Node3D
 var _paths := {} # id -> MeshInstance3D
 var _clouds: Array = [] # fight puffs covering a collision so the tokens vanish inside them
+var _floats: Array = [] # rising damage/heal Label3D nodes
 var _gate_pads := {} # "x:y" -> MeshInstance3D spawn pad
 var _gate_pulse_gen := {} # "x:y" -> int, cancels overlapping pulses
+const _FLOAT_DAMAGE := Color(0.95, 0.42, 0.18)
+const _FLOAT_HEAL := Color(0.38, 0.88, 0.48)
 
 const _COLORS := {
 	"yellow": Color(0.95, 0.78, 0.15),
@@ -83,6 +86,9 @@ func reset() -> void:
 	for cloud in _clouds:
 		_free_node(cloud["root"])
 	_clouds.clear()
+	for node in _floats:
+		_free_node(node)
+	_floats.clear()
 
 func apply_field(field: Dictionary) -> void:
 	if field.has("minX"):
@@ -98,7 +104,7 @@ func apply_field(field: Dictionary) -> void:
 	if field.has("stepMs"):
 		_tick = maxf(float(field["stepMs"]) / 1000.0, 0.05)
 	if field.has("speed"):
-		_speed = maxf(float(field["speed"]), 0.01)
+		_speed = maxf(float(field["speed"]), 0.0)
 	# Room/state snapshots carry `you`; keep walls oriented to the local seat.
 	if field.has("you"):
 		var seat := int(field["you"])
@@ -110,7 +116,7 @@ func apply_field(field: Dictionary) -> void:
 # `step` is the server tick counter. Snapshots sent on a play or draw repeat the current step,
 # so they refine that tick's sample instead of adding a pause to the timeline.
 func show_units(next_units: Array, removed: Array, speed: float, step: int = -1) -> void:
-	_speed = maxf(speed, 0.01)
+	_speed = maxf(speed, 0.0)
 	if step < 0:
 		_local_step += 1
 		step = _local_step
@@ -178,6 +184,62 @@ func show_units(next_units: Array, removed: Array, speed: float, step: int = -1)
 		if not pulsed.has(gate_key):
 			pulsed[gate_key] = true
 			_pulse_gate(player, y)
+	_popup_exits(removed)
+
+## Wall-hit / medic-home numbers from this tick's `removed` exits.
+func _popup_exits(removed: Array) -> void:
+	for removal in removed:
+		if typeof(removal) != TYPE_DICTIONARY:
+			continue
+		if str(removal.get("reason", "")) != "exit":
+			continue
+		var amount := float(removal.get("power", 0))
+		if amount <= 0.05:
+			continue
+		var heal := str(removal.get("color", "")) == "green"
+		_spawn_float(float(removal.get("x", 0)), float(removal.get("y", 0)), amount, heal)
+
+## Bulk Δ on a player's wall meter (truce rebellion / saint heal) — no unit exit.
+func popup_wall_delta(wall_player: int, delta: float) -> void:
+	if absf(delta) <= 0.05:
+		return
+	var seat := 1 if wall_player == 1 else 2
+	_spawn_float(_home_x(seat), 0.0, absf(delta), delta < 0.0)
+
+func _spawn_float(server_x: float, server_y: float, amount: float, heal: bool) -> void:
+	if _unit_root == null or amount <= 0.05:
+		return
+	var world := _to_world(server_x, server_y)
+	var label := Label3D.new()
+	label.text = _float_text(amount, heal)
+	label.font_size = 72
+	label.pixel_size = 0.011
+	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	label.shaded = false
+	label.outline_size = 14
+	label.modulate = _FLOAT_HEAL if heal else _FLOAT_DAMAGE
+	label.outline_modulate = Color(0.05, 0.05, 0.07, 0.9)
+	label.position = Vector3(
+		world.x + randf_range(-0.18, 0.18),
+		1.15,
+		world.z + randf_range(-0.08, 0.08))
+	_unit_root.add_child(label)
+	_floats.append(label)
+	var rise := label.position + Vector3(randf_range(-0.12, 0.12), 1.35, 0.0)
+	var tween := create_tween()
+	tween.set_parallel(true)
+	tween.tween_property(label, "position", rise, 0.9)\
+		.set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_QUAD)
+	tween.tween_property(label, "modulate:a", 0.0, 0.7).set_delay(0.28)\
+		.set_ease(Tween.EASE_IN).set_trans(Tween.TRANS_QUAD)
+	tween.chain().tween_callback(func() -> void:
+		_floats.erase(label)
+		if is_instance_valid(label):
+			label.queue_free()
+	)
+
+func _float_text(amount: float, _heal: bool) -> String:
+	return str(int(round(amount))) if absf(amount - round(amount)) < 0.05 else ("%.1f" % amount)
 
 func _delay() -> float:
 	return _tick + 0.06

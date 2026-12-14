@@ -130,7 +130,7 @@ mouse_filter = 2
 
 [node name="HourglassLabel" type="Label" parent="Hud/TopWrap/TopPanel/Top/InfoRow"]
 layout_mode = 2
-text = "Часы"
+text = ""
 
 [node name="Hourglass" type="ProgressBar" parent="Hud/TopWrap/TopPanel/Top/InfoRow"]
 visible = false

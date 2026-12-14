@@ -37,8 +37,10 @@ public class RoomState {
     /** Who opens the next deal: round winner, or player 1 at match start. */
     private int nextRoundStarter = 1;
     private double baseSpeed = FieldRules.SPEED;
-    private double speed = FieldRules.SPEED;
+    private double speed = FieldRules.THINK_SPEED;
     private long turnStartedMs;
+    /** Wall clock until which units keep running after a play (0 = not marching). */
+    private long marchUntilMs;
     private double damage1;
     private double damage2;
     private int nextUnitSerial = 1;
@@ -238,10 +240,24 @@ public class RoomState {
         return turnStartedMs;
     }
 
-    /** A new turn. Pace decays: open → mid → crawl (see {@link #refreshPace}). */
+    public long getMarchUntilMs() {
+        return marchUntilMs;
+    }
+
+    public void setMarchUntilMs(long marchUntilMs) {
+        this.marchUntilMs = marchUntilMs;
+    }
+
+    /**
+     * Think phase for the active seat. Does not clear {@code marchUntilMs}: units keep
+     * running for the concurrent march countdown while the hourglass / bot wait ticks.
+     */
     public void beginTurn(long now) {
         turnStartedMs = now;
         drewThisTurn = false;
+        if (!roundClosed && baseSpeed != FieldRules.FAST_SPEED) {
+            baseSpeed = FieldRules.SPEED;
+        }
         refreshPace(now);
     }
 
@@ -294,23 +310,16 @@ public class RoomState {
     }
 
     /**
-     * Turn pace: {@link FieldRules#SPEED} for {@link CardCatalog#PACE_OPEN_MS},
-     * then {@link FieldRules#MID_SPEED} for {@link CardCatalog#PACE_MID_MS},
-     * then {@link FieldRules#CRAWL_SPEED}. Fast resolve ignores the decay.
+     * March while {@code now < marchUntilMs} or gate waves are still queued;
+     * otherwise think pace ({@link FieldRules#THINK_SPEED}). Fast resolve ignores that.
      */
     public void refreshPace(long now) {
         if (roundClosed || baseSpeed == FieldRules.FAST_SPEED) {
             speed = baseSpeed;
             return;
         }
-        long elapsed = now - turnStartedMs;
-        if (elapsed < CardCatalog.PACE_OPEN_MS) {
-            speed = baseSpeed;
-        } else if (elapsed < CardCatalog.PACE_CRAWL_AFTER_MS) {
-            speed = FieldRules.MID_SPEED;
-        } else {
-            speed = FieldRules.CRAWL_SPEED;
-        }
+        boolean marching = now < marchUntilMs || !pendingSpawns.isEmpty();
+        speed = marching ? FieldRules.SPEED : FieldRules.THINK_SPEED;
     }
 
     public double getDamage1() {

@@ -12,6 +12,7 @@ const _ERRORS := {
 	"round_closed": "В этом раунде ходить уже нельзя",
 	"match_over": "Матч уже закончен",
 	"spawning": "Подождите — юниты ещё выходят из ворот",
+	"marching": "Подождите — войска ещё на марше",
 }
 
 var _player_id := ""
@@ -62,6 +63,9 @@ var _battle_ui := false
 var _join_expanded := false
 var _last_your_turn := -1
 var _turn_flash_gen := 0
+var _damage1 := 0.0
+var _damage2 := 0.0
+var _damage_ready := false
 @onready var _field: Control = $Field
 @onready var _hand: CardHand = $Hud/RightWrap/RightPanel/Table/Hand
 @onready var _hand_list: ScrollContainer = $Hud/RightWrap/RightPanel/Table/HandList
@@ -246,6 +250,9 @@ func _start_match(vs_bot: bool) -> void:
 	_card_key = ""
 	_latest = {}
 	_deadline_ms = 0.0
+	_damage1 = 0.0
+	_damage2 = 0.0
+	_damage_ready = false
 	# Fresh id each attempt so a dropped socket cannot leave a ghost seat that ignores re-join.
 	_player_id = "p%s" % str(randi()).sha256_text().substr(0, 8)
 	_field.reset()
@@ -367,11 +374,16 @@ func _on_state(body: String) -> void:
 
 func _show_status(state: Dictionary) -> void:
 	var you := int(state.get("you", 1))
-	var damage1 := int(state.get("damage1", 0))
-	var damage2 := int(state.get("damage2", 0))
+	var damage1 := float(state.get("damage1", 0))
+	var damage2 := float(state.get("damage2", 0))
+	var notice := str(state.get("notice", ""))
+	_popup_truce_damage(notice, damage1, damage2)
+	_damage1 = damage1
+	_damage2 = damage2
+	_damage_ready = true
 	var cap := int(state.get("losingDamage", 101))
-	var mine := damage1 if you == 1 else damage2
-	var theirs := damage2 if you == 1 else damage1
+	var mine := int(round(damage1 if you == 1 else damage2))
+	var theirs := int(round(damage2 if you == 1 else damage1))
 	var my_hand := 0
 	var hand_cards = state.get("hand", [])
 	if typeof(hand_cards) == TYPE_ARRAY:
@@ -408,7 +420,6 @@ func _show_status(state: Dictionary) -> void:
 	_set_battle_ui(phase == "BATTLE")
 	var your_turn := bool(state.get("yourTurn", false))
 	_paint_turn_status(state, your_turn)
-	var notice := str(state.get("notice", ""))
 	var line := ""
 	if notice == "passed":
 		line = "Нечем ходить"
@@ -443,12 +454,26 @@ func _show_status(state: Dictionary) -> void:
 	if line != "":
 		_log_event("%s:%s:%s" % [notice, your_turn, line], line)
 
+## Truce / saint change wall meters without unit `exit` — float those bulk deltas once.
+func _popup_truce_damage(notice: String, damage1: float, damage2: float) -> void:
+	if not _damage_ready or notice != "truce":
+		return
+	if _field == null:
+		return
+	var d1 := damage1 - _damage1
+	var d2 := damage2 - _damage2
+	if absf(d1) > 0.05:
+		_field.popup_wall_delta(1, d1)
+	if absf(d2) > 0.05:
+		_field.popup_wall_delta(2, d2)
+
 func _refresh_cards(state: Dictionary) -> void:
 	var key := JSON.stringify({
 		"hand": state.get("hand", []),
 		"yourTurn": state.get("yourTurn", false),
 		"canPlay": state.get("canPlay", false),
 		"spawning": state.get("spawning", false),
+		"marching": state.get("marching", false),
 		"roundClosed": state.get("roundClosed", false),
 		"discard": state.get("discard", null),
 		"orderedColor": state.get("orderedColor", null),
@@ -601,7 +626,7 @@ func _paint_turn_status(state: Dictionary, your_turn: bool) -> void:
 		_status_label.add_theme_color_override("font_color", _TEXT)
 		_last_your_turn = -1
 		return
-	# Spawn lock: neither seat may play/draw until gate waves finish.
+	# Spawn lock: neither seat may act until gate waves finish. March runs with the think timer.
 	if bool(state.get("spawning", false)):
 		_status_label.text = "Юниты выходят"
 		_status_label.add_theme_color_override("font_color", Color(0.86, 0.84, 0.78))
@@ -629,25 +654,40 @@ func _flash_turn_banner(your_turn: bool) -> void:
 func _paint_hourglass() -> void:
 	if _hourglass == null:
 		return
-	if _deadline_ms <= 0.0 or str(_latest.get("phase", "")) != "BATTLE":
+	if str(_latest.get("phase", "")) != "BATTLE":
 		_hourglass.visible = false
 		_hourglass_label.text = ""
 		return
-	var left := (_deadline_ms - Time.get_unix_time_from_system() * 1000.0) / 1000.0
-	if left < 0.0:
-		left = 0.0
+	var now_ms := Time.get_unix_time_from_system() * 1000.0
+	var turn_left := 0.0
+	if _deadline_ms > 0.0:
+		turn_left = maxf((_deadline_ms - now_ms) / 1000.0, 0.0)
+	var march_until := float(_latest.get("marchUntilMs", 0))
+	var march_left := 0.0
+	if bool(_latest.get("marching", false)) and march_until > 0.0:
+		march_left = maxf((march_until - now_ms) / 1000.0, 0.0)
+	# Show the think timer; when march overlaps, also show the 5s field countdown.
+	if _deadline_ms <= 0.0 and march_left <= 0.0:
+		_hourglass.visible = false
+		_hourglass_label.text = ""
+		return
 	var yours := bool(_latest.get("yourTurn", false))
+	var display := turn_left if _deadline_ms > 0.0 else march_left
 	if yours != _hourglass_yours:
 		_hourglass_yours = yours
-		_hourglass.max_value = maxf(left, 1.0)
-	if yours:
+		_hourglass.max_value = maxf(display, 1.0)
+	if yours and _deadline_ms > 0.0:
 		_hourglass.max_value = float(_turn_seconds)
+	elif _deadline_ms <= 0.0 and march_left > 0.0:
+		_hourglass.max_value = maxf(float(_latest.get("marchMs", 5)) / 1000.0, 1.0)
 	_hourglass.visible = true
-	_hourglass.value = left
-	var label := "Часы %d" % int(ceil(left))
+	_hourglass.value = display
+	var label := "%d" % int(ceil(display))
+	if march_left > 0.0 and _deadline_ms > 0.0:
+		label = "%d · %d" % [int(ceil(turn_left)), int(ceil(march_left))]
 	if _hourglass_label.text != label:
 		_hourglass_label.text = label
-	
+
 func _apply_enabled() -> void:
 	var phase := str(_latest.get("phase", ""))
 	var your_turn := bool(_latest.get("yourTurn", false))
@@ -655,6 +695,7 @@ func _apply_enabled() -> void:
 	var spawning := bool(_latest.get("spawning", false))
 	var can_play := bool(_latest.get("canPlay", false))
 	# Opponent turn, spawn lock, closed round, or non-battle → whole hand locked.
+	# March is concurrent with the think timer — hand stays open.
 	var hand_locked := not your_turn or spawning or phase != "BATTLE" or closed
 	for row in _hand_rows:
 		var root: Control = row.get("root")

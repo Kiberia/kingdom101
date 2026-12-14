@@ -37,8 +37,15 @@ public final class MatchSimulator {
                 new PlayerInfo("p2", "sim2", 2)));
         MatchFlow.deal(room);
         long now = 1_000_000L;
-        room.beginTurn(now);
-        int plays = 0;
+        MatchFlow.openMatch(room);
+        if (!room.isRoundClosed() && room.getMarchUntilMs() > 0) {
+            room.setMarchUntilMs(now + FieldRules.MARCH_MS);
+            room.refreshPace(now);
+        }
+        if (room.getPhase() == GamePhase.BATTLE && !room.isRoundClosed() && !MatchFlow.isSpawning(room)) {
+            room.beginTurn(now);
+        }
+        int plays = 1;
         int ticks = 0;
         while (room.getPhase() == GamePhase.BATTLE && ticks < MAX_TICKS) {
             if (room.isRoundClosed()) {
@@ -69,6 +76,11 @@ public final class MatchSimulator {
             }
             if (act(room)) {
                 plays++;
+                // play() stamps march with wall clock; retarget it onto the sim clock
+                if (!room.isRoundClosed() && room.getMarchUntilMs() > 0) {
+                    room.setMarchUntilMs(now + FieldRules.MARCH_MS);
+                    room.refreshPace(now);
+                }
             }
             resolveStuck(room);
             if (room.getPhase() == GamePhase.BATTLE && !room.isRoundClosed() && !MatchFlow.isSpawning(room)) {

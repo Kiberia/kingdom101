@@ -21,15 +21,16 @@ Damage of **101+** is checked only after the round is fully resolved (field and 
 ## Turns
 
 - Players act **in alternating turns**. Only the player to move may play or draw (within draw rules).
-- **Spawn lock**: the turn does not pass, and neither player may play or draw the next card, until all gate spawn waves of the previously played card have finished spawning (`spawning` / error `spawning`). Once the final wave releases, the turn hands off and the next hourglass / bot wait starts.
-- **Round opener**: player 1 starts round 1. Later rounds are opened by the **winner of the previous round** (the player who emptied their hand on truce). There is no simultaneous card play.
-- Field units keep moving on the server tick while turns happen; card actions do not move units by themselves.
+- **Spawn lock**: after a play, gate waves may still be queued (`spawning`). Nobody may play or draw until those waves finish.
+- **Concurrent march**: the next seat's hourglass / bot wait starts as soon as spawn unlocks. Units keep running for `marchMs` (currently 5 s at `speed` 0.4) in parallel — that player may act before the countdown ends. When the march window ends and no new play has opened one, the field freezes (`think` pace 0).
+- **Round opener**: player 1 starts the match by automatically playing `hand[0]` (`MatchFlow.openMatch`). Later rounds are opened by the **winner of the previous round** (the player who emptied their hand on truce), who chooses any legal card (with an empty discard, any card in hand). There is no simultaneous card play.
+- Field units move during a march window (or fast resolve when the round is closed); after the window they freeze until the next play. The next seat's hourglass runs during that march.
 
 ## Cards
 
 - One **shared** deck of 36. Each player is dealt a hand (`HAND_SIZE`, currently 4). Play only from the hand.
 - When the shared deck runs out during an open round, all cards in the discard pile except the current top discard card (every card not held in players' hands or on top of the discard) are shuffled back to form the new shared deck.
-- A legal play matches the discard top by color or rank (first card of the round: any). Card and color abilities are assigned via **tags** defined in `shared/cards.json` (see Tag table below). Details: `handoff.md` and `MatchFlow`.
+- A legal play matches the discard top by color or rank (empty discard: any card in hand). The match itself opens by auto-playing player 1's `hand[0]`. Card and color abilities are assigned via **tags** defined in `shared/cards.json` (see Tag table below). Details: `handoff.md` and `MatchFlow`.
 - Playing a card summons that card’s `units` onto the field (`UnitSpawner`), except when closing a round on a `saint` card (queen as last card): units leave the three fixed gates (`gateY` −2/0/2); more than three go in waves every `waveGapMs`.
 
 ## Round close (truce)

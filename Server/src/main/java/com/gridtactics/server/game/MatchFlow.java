@@ -17,8 +17,9 @@ import java.util.List;
  * A seven makes the opponent take two cards from the shared deck, the red king five.
  * An ace skips the opponent's turn. A six must be covered. A queen orders the next color.
  * The deck is one shared pile. Its cards are drawn into a hand, never played from it.
- * Playing a card releases that many units. They walk on their own from then on.
- * A player with no legal card and an empty shared deck passes the turn. That does not move anyone.
+ * Playing a card releases that many units, then a fixed march window runs; while a player
+ * thinks the field is frozen. A player with no legal card and an empty shared deck passes
+ * the turn. That does not move anyone.
  */
 public final class MatchFlow {
 
@@ -43,6 +44,7 @@ public final class MatchFlow {
     public static final String MUST_PLAY = "must_play";
     public static final String CHOOSE_COLOR = "choose_color";
     public static final String SPAWNING = "spawning";
+    public static final String MARCHING = "marching";
     public static final String ROUND_CLOSED = "round_closed";
     public static final String MATCH_OVER = "match_over";
 
@@ -57,6 +59,22 @@ public final class MatchFlow {
         redeal(room);
         room.setRemoved(List.of());
         room.setNotice("");
+    }
+
+    /**
+     * Match opener only: the starting seat automatically plays {@code hand[0]}.
+     * Later rounds still open by a chosen legal card (any card when the discard is empty).
+     */
+    public static String openMatch(RoomState room) {
+        if (room.getPhase() != GamePhase.BATTLE || room.isRoundClosed()) {
+            return ROUND_CLOSED;
+        }
+        int player = room.getTurn();
+        List<Card> hand = room.hand(player);
+        if (hand.isEmpty()) {
+            return MISSING_CARD;
+        }
+        return autoPlay(room, player, hand.get(0));
     }
 
     /**
@@ -90,6 +108,7 @@ public final class MatchFlow {
         room.setSixChain(0);
         room.setQueenFinishHeal(0);
         room.setOrderedColor(null);
+        room.setMarchUntilMs(0);
         room.setBaseSpeed(FieldRules.SPEED);
         room.beginTurn(System.currentTimeMillis());
         room.setTurnDeadlineMs(0);
@@ -110,6 +129,42 @@ public final class MatchFlow {
     /** True while gate spawn waves from the previously played card are still queued. */
     public static boolean isSpawning(RoomState room) {
         return !room.getPendingSpawns().isEmpty();
+    }
+
+    /** True while the post-play march window is still open. */
+    public static boolean isMarching(RoomState room) {
+        return isMarching(room, System.currentTimeMillis());
+    }
+
+    public static boolean isMarching(RoomState room, long now) {
+        return !room.isRoundClosed() && now < room.getMarchUntilMs();
+    }
+
+    /**
+     * Spawn waves and/or the fixed march after a play. Only spawning locks the next seat;
+     * marching runs in parallel with that seat's hourglass / bot wait.
+     */
+    public static boolean isResolving(RoomState room) {
+        return isResolving(room, System.currentTimeMillis());
+    }
+
+    public static boolean isResolving(RoomState room, long now) {
+        return isSpawning(room) || isMarching(room, now);
+    }
+
+    /** True while gate waves still block the next play (march alone does not). */
+    public static boolean isSpawnLocked(RoomState room) {
+        return isSpawning(room);
+    }
+
+    /** Start the fixed march window after a play. */
+    public static void startMarch(RoomState room, long now) {
+        if (room.isRoundClosed()) {
+            return;
+        }
+        room.setBaseSpeed(FieldRules.SPEED);
+        room.setMarchUntilMs(now + FieldRules.MARCH_MS);
+        room.refreshPace(now);
     }
 
     /**
@@ -544,6 +599,9 @@ public final class MatchFlow {
             room.setNotice(orders ? QUEEN : PLAYED);
             nextTurn = opponent;
         }
+        long now = System.currentTimeMillis();
+        startMarch(room, now);
+        // Spawn waves still lock the seat; the march countdown runs with the next think timer.
         if (isSpawning(room)) {
             room.setPendingNextTurn(nextTurn);
             room.setDrewThisTurn(false);
@@ -645,6 +703,7 @@ public final class MatchFlow {
             room.setNextRoundStarter(room.getRoundStarter());
         }
         room.setPendingNextTurn(0);
+        room.setMarchUntilMs(0);
         room.setRoundClosed(true);
         room.setBaseSpeed(FieldRules.FAST_SPEED);
         room.refreshPace(now);
@@ -787,6 +846,7 @@ public final class MatchFlow {
         }
         room.setNextRoundStarter(emptier);
         room.setPendingNextTurn(0);
+        room.setMarchUntilMs(0);
         room.setRoundClosed(true);
         room.setBaseSpeed(FieldRules.FAST_SPEED);
         room.refreshPace(System.currentTimeMillis());
