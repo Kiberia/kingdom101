@@ -2,8 +2,8 @@ import * as THREE from 'three';
 import { buildRankModel } from './models.js';
 
 // ~56 voxel tall → ~1.9 world units (must read clearly on lane + video)
-const WORLD_SCALE = 0.034;
-const THRONE_SCALE = 0.028;
+const WORLD_SCALE = 0.042;
+const THRONE_SCALE = 0.055;
 
 const PARTS = [
   'torso',

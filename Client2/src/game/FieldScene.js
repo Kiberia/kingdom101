@@ -682,139 +682,118 @@ export class FieldScene {
   _addCastle(z, isHome, depth) {
     void depth;
     const stone = new THREE.MeshLambertMaterial({
-      color: isHome ? 0xb8b4a8 : 0x8a94a8,
+      color: isHome ? 0xc4c0b4 : 0x8a94a8,
     });
     const dark = new THREE.MeshLambertMaterial({
-      color: isHome ? 0x8a8678 : 0x6a7488,
+      color: isHome ? 0x8e8a7e : 0x6a7488,
     });
     const roof = new THREE.MeshLambertMaterial({
       color: isHome ? 0xc45a28 : 0x3a58b0,
     });
-    const wood = new THREE.MeshLambertMaterial({ color: 0x6a4520 });
-    const woodLite = new THREE.MeshLambertMaterial({ color: 0x8a5a28 });
+    const wood = new THREE.MeshLambertMaterial({ color: 0x7a5230 });
+    const woodDark = new THREE.MeshLambertMaterial({ color: 0x5a3818 });
 
-    // Field direction from this wall (+Z from home, -Z from enemy)
+    // +Z from home wall into the yard; −Z from enemy wall into the yard
     const toField = isHome ? 1 : -1;
-    // Player balcony must sit on the CAMERA side of the home wall (Clash Royale
-    // over-shoulder). Enemy balcony stays on the yard side so it still reads.
-    const toBalcony = isHome ? -1 : toField;
 
-    // Thick curtain wall (reference: chunky gray battlement)
-    const wallDeep = isHome ? 1.35 : 0.9;
-    const wall = new THREE.Mesh(new THREE.BoxGeometry(8.2, 1.85, wallDeep), stone);
-    wall.position.set(0, 0.92, z);
+    // Thick battlement — king sits ON this mass, not on a slab in front of it
+    const wallDeep = isHome ? 1.8 : 1.1;
+    const wallH = isHome ? 2.35 : 1.9;
+    const wall = new THREE.Mesh(new THREE.BoxGeometry(8.6, wallH, wallDeep), stone);
+    wall.position.set(0, wallH * 0.5, z);
     wall.castShadow = true;
     wall.receiveShadow = true;
     this.fieldRoot.add(wall);
 
-    // Inner face trim
-    this._vox(0, 0.95, z + toField * (wallDeep * 0.35), 7.6, 1.5, 0.22, dark, {
-      cast: false,
-    });
+    // Field-face stone trim
+    this._vox(0, wallH * 0.45, z + toField * (wallDeep * 0.42), 8.2, wallH * 0.85, 0.28, dark);
 
-    const wallRoadZ = isHome ? 0.35 : this.maxX - this.minX - 0.35;
+    // Gate holes on field face
+    const wallRoadZ = isHome ? 0.4 : this.maxX - this.minX - 0.4;
     for (const gy of this.gateY) {
       const arch = new THREE.Mesh(
-        new THREE.BoxGeometry(1.05, 1.15, 0.55),
-        new THREE.MeshLambertMaterial({ color: 0x1a1410 }),
+        new THREE.BoxGeometry(1.1, 1.25, 0.6),
+        new THREE.MeshLambertMaterial({ color: 0x141010 }),
       );
-      arch.position.set(gy + this._roadOffset(wallRoadZ), 0.55, z + toField * 0.15);
+      arch.position.set(gy + this._roadOffset(wallRoadZ), 0.62, z + toField * 0.2);
       this.fieldRoot.add(arch);
     }
 
-    // Battlements — leave a center notch only on the field face
+    // Merlons along top (gap in center for the balcony seat)
     for (let i = -3; i <= 3; i++) {
       if (Math.abs(i) <= 1) continue;
-      const merlon = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.45, wallDeep * 0.85), dark);
-      merlon.position.set(i * 1.15, 2.05, z);
+      const merlon = new THREE.Mesh(
+        new THREE.BoxGeometry(0.65, 0.5, wallDeep * 0.75),
+        dark,
+      );
+      merlon.position.set(i * 1.2, wallH + 0.2, z);
       merlon.castShadow = true;
       this.fieldRoot.add(merlon);
     }
 
     // Corner towers
-    for (const tx of [-3.85, 3.85]) {
-      const tower = new THREE.Mesh(new THREE.BoxGeometry(1.25, 2.7, 1.25), stone);
-      tower.position.set(tx, 1.35, z);
+    for (const tx of [-4.0, 4.0]) {
+      const tower = new THREE.Mesh(new THREE.BoxGeometry(1.35, wallH + 1.1, 1.35), stone);
+      tower.position.set(tx, (wallH + 1.1) * 0.5, z);
       tower.castShadow = true;
       this.fieldRoot.add(tower);
-      this._vox(tx, 2.85, z, 1.15, 0.35, 1.15, roof);
-      this._vox(tx, 3.1, z, 0.8, 0.3, 0.8, roof);
-      this._vox(tx, 3.3, z, 0.42, 0.28, 0.42, roof);
+      this._vox(tx, wallH + 0.95, z, 1.2, 0.35, 1.2, roof);
+      this._vox(tx, wallH + 1.2, z, 0.85, 0.3, 0.85, roof);
+      this._vox(tx, wallH + 1.4, z, 0.45, 0.28, 0.45, roof);
     }
 
-    // Balcony deck: HOME toward camera; ENEMY toward yard
-    const balconyZ = z + toBalcony * 1.15;
-    const balconyY = isHome ? 1.55 : 2.15;
-    const balcony = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.28, 1.7), wood);
+    /**
+     * REFERENCE composition:
+     * Camera is BEHIND the home wall. Balcony is built into the wall TOP and
+     * juts slightly INTO THE FIELD so we look over the king's shoulder.
+     * Never place the deck between camera and wall ("перед стеной").
+     */
+    const balconyZ = z + toField * (wallDeep * 0.15 + 0.55);
+    const balconyY = wallH + 0.05;
+    const balcony = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.26, 1.55), wood);
     balcony.position.set(0, balconyY, balconyZ);
     balcony.castShadow = true;
     balcony.receiveShadow = true;
     this.fieldRoot.add(balcony);
 
-    // Bridge slab connecting balcony into the wall mass
-    this._vox(
-      0,
-      balconyY,
-      (z + balconyZ) * 0.5,
-      2.4,
-      0.22,
-      Math.abs(balconyZ - z) + 0.2,
-      woodLite,
-    );
+    // Deck continues back into the wall top so it reads as one structure
+    this._vox(0, balconyY, z, 3.0, 0.22, wallDeep * 0.7, woodDark);
 
-    // Supports under home balcony (reads as attached architecture)
-    if (isHome) {
-      for (const sx of [-1.1, 1.1]) {
-        this._vox(sx, balconyY - 0.55, balconyZ + 0.15, 0.28, 0.9, 0.28, dark);
-        this._vox(sx, balconyY - 0.95, (z + balconyZ) * 0.5, 0.35, 0.35, 0.9, stone);
-      }
+    // Front rail toward the field (visible past the king)
+    this._vox(0, balconyY + 0.28, balconyZ + toField * 0.7, 3.0, 0.28, 0.12, dark);
+    for (const sx of [-1.45, 1.45]) {
+      this._vox(sx, balconyY + 0.32, balconyZ, 0.12, 0.36, 1.3, dark, { cast: false });
     }
 
-    // Wooden throne plinth (not a floating gold cylinder)
-    this._vox(0, balconyY + 0.18, balconyZ, 1.5, 0.2, 1.2, woodLite);
-    this._vox(0, balconyY + 0.32, balconyZ - toBalcony * 0.05, 1.15, 0.14, 0.95, wood);
-
-    // Rail on the field-facing edge of the balcony
-    const rail = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.32, 0.14), dark);
-    rail.position.set(0, balconyY + 0.3, balconyZ + toField * 0.75);
-    this.fieldRoot.add(rail);
-
-    // Side rails
-    for (const sx of [-1.55, 1.55]) {
-      this._vox(sx, balconyY + 0.35, balconyZ, 0.12, 0.4, 1.4, dark, { cast: false });
-    }
-
-    // Twin banners on the balcony front (toward camera for home)
+    // Twin banners hanging off the FIELD edge of the balcony (reference)
     const bannerMat = new THREE.MeshLambertMaterial({
       color: isHome ? 0xd6453a : 0x3a6fd6,
     });
     const gold = new THREE.MeshLambertMaterial({ color: 0xe8c050 });
-    for (const bx of [-0.85, 0.85]) {
+    for (const bx of [-0.75, 0.75]) {
+      const hangZ = balconyZ + toField * 0.82;
       const pole = new THREE.Mesh(
-        new THREE.BoxGeometry(0.08, 1.1, 0.08),
-        new THREE.MeshLambertMaterial({ color: 0x6a4a28 }),
+        new THREE.BoxGeometry(0.08, 0.35, 0.08),
+        woodDark,
       );
-      const frontZ = balconyZ + toBalcony * 0.75;
-      pole.position.set(bx, balconyY + 0.7, frontZ);
-      const flag = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.7, 0.06), bannerMat);
-      flag.position.set(bx, balconyY + 0.55, frontZ + toBalcony * 0.05);
-      const emblem = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.18, 0.07), gold);
-      emblem.position.set(bx, balconyY + 0.55, frontZ + toBalcony * 0.09);
+      pole.position.set(bx, balconyY + 0.15, hangZ);
+      // Banner hangs DOWN from the rail toward the yard
+      const flag = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.85, 0.06), bannerMat);
+      flag.position.set(bx, balconyY - 0.35, hangZ + toField * 0.02);
+      const emblem = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.2, 0.07), gold);
+      emblem.position.set(bx, balconyY - 0.3, hangZ + toField * 0.06);
       this.fieldRoot.add(pole, flag, emblem);
-      this._decorSpin.push({ rot: flag.rotation, speed: isHome ? 0.35 : -0.3 });
+      this._decorSpin.push({ rot: flag.rotation, speed: isHome ? 0.25 : -0.22 });
     }
 
-    // Side wall banners
-    const sidePole = new THREE.Mesh(
-      new THREE.BoxGeometry(0.1, 1.5, 0.1),
-      new THREE.MeshLambertMaterial({ color: 0x6a4a28 }),
-    );
-    sidePole.position.set(isHome ? -3.0 : 3.0, 2.2, z);
-    const sideFlag = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.5, 0.06), bannerMat);
-    sideFlag.position.set(isHome ? -2.55 : 2.55, 2.8, z);
+    // Side wall banner
+    const sidePole = new THREE.Mesh(new THREE.BoxGeometry(0.1, 1.6, 0.1), woodDark);
+    sidePole.position.set(isHome ? -3.15 : 3.15, wallH * 0.85, z);
+    const sideFlag = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.55, 0.06), bannerMat);
+    sideFlag.position.set(isHome ? -2.7 : 2.7, wallH * 0.95 + 0.35, z);
     this.fieldRoot.add(sidePole, sideFlag);
 
-    this._placeBalconyKing(isHome, balconyZ, balconyY + 0.35);
+    this._placeBalconyKing(isHome, balconyZ, balconyY + 0.12);
   }
 
   _placeBalconyKing(isHome, balconyZ, seatY) {
@@ -822,20 +801,20 @@ export class FieldScene {
     try {
       const king = new UnitActor('throne', color, isHome ? 1 : 2, { seated: true });
       king.setMoving(false);
-      king.root.scale.setScalar(isHome ? 0.1 : 0.095);
+      // Big enough to read as the reference seated king (not a yellow speck)
+      king.root.scale.setScalar(isHome ? 0.072 : 0.065);
       king.root.position.set(0, seatY, balconyZ);
-      // Home: face the field (+Z), back to camera — Clash Royale over-shoulder
-      // Enemy: face the yard (−Z) toward the player
+      // Back to camera, face the field
       king.root.rotation.y = isHome ? 0 : Math.PI;
       this.kingRoot.add(king.root);
       this._balconyKings.push(king);
     } catch (err) {
       console.error('balcony king failed', err);
       const fallback = new THREE.Mesh(
-        new THREE.BoxGeometry(1.2, 1.8, 1.2),
+        new THREE.BoxGeometry(1.4, 2.2, 1.4),
         new THREE.MeshBasicMaterial({ color: isHome ? 0xff2244 : 0x4488ff }),
       );
-      fallback.position.set(0, seatY + 0.9, balconyZ);
+      fallback.position.set(0, seatY + 1.1, balconyZ);
       this.kingRoot.add(fallback);
     }
   }
@@ -879,9 +858,9 @@ export class FieldScene {
   _fitCamera() {
     const depth = this.maxX - this.minX;
     const midZ = depth * 0.5;
-    // Over-shoulder: balcony nearer the lens, look across the yard
-    this.camera.position.set(0, 10.8, -9.4);
-    this.camera.lookAt(0, 1.35, midZ * 0.48);
+    // Clash Royale over-shoulder: sit just behind the home wall/king, look into yard
+    this.camera.position.set(0, 9.2, -6.8);
+    this.camera.lookAt(0, 1.9, midZ * 0.55);
     if (this.sun) {
       this.sun.target.position.set(0, 0, midZ);
       this.scene.add(this.sun.target);
