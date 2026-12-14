@@ -137,7 +137,19 @@ export class Hud {
     this._yours = !!s.yourTurn && !s.roundClosed && s.phase !== 'GAMEOVER';
 
     this.deckCount.textContent = `Колода: ${s.deck ?? '—'}`;
-    this.drawBtn.disabled = !s.yourTurn || !s.canPlay || !!s.drew || s.roundClosed || s.spawning || s.phase === 'GAMEOVER';
+    // Mirror Client/match.gd — do NOT gate draw on `canPlay`.
+    // Snapshot `canPlay` means "hand has a legal card", not "may act".
+    // After a trendsetter order with no matching card, canPlay is false and
+    // that is exactly when the player must be able to draw.
+    const handLocked =
+      !s.yourTurn || !!s.roundClosed || !!s.spawning || s.phase === 'GAMEOVER';
+    const deckEmpty = !(Number(s.deck) > 0);
+    if (s.mustCover) {
+      // Covering a six: draw only while no legal cover is in hand (server must_play).
+      this.drawBtn.disabled = handLocked || deckEmpty || !!s.canPlay;
+    } else {
+      this.drawBtn.disabled = handLocked || deckEmpty || !!s.drew;
+    }
 
     this._paintDiscard(s.discard);
     this._paintOrder(s);
@@ -337,7 +349,7 @@ export function buildMenu(root, { onStart }) {
       <div class="panel menu-card">
         <div class="brand">Kingdom101</div>
         <div class="brand-sub">Воксельный двор · три ворота · до 101</div>
-        <div class="build-stamp" id="build-stamp">build no-fake-sine</div>
+        <div class="build-stamp" id="build-stamp">build draw-fix</div>
         <div class="menu-form">
           <label for="player-name-input">Имя полководца</label>
           <input id="player-name-input" maxlength="18" value="Danil" autocomplete="off" />
