@@ -382,12 +382,12 @@ export class FieldScene {
 
   _worldPos(sx, sy) {
     // Remap so local home is near camera (negative Z). Stretch by vizScale.
-    // Do NOT clamp along — that parked every unit at the same Z until server
-    // x cleared 1.15, then teleported them (read as erratic jumping).
+    // Do NOT add _roadOffset here — that bent EVERY color onto a sine.
+    // Blue evasive weave already lives in server `y`; yellow/red/green stay straight.
     let along = this.localPlayer === 1 ? sx - this.minX : this.maxX - sx;
     // Small constant pad so gate spawns sit just past the wall face.
     const depth = along * this.vizScale + 0.35 * this.vizScale;
-    const lane = sy * this.vizScale + this._roadOffset(depth);
+    const lane = sy * this.vizScale;
     return new THREE.Vector3(lane, 0.02, depth);
   }
 
