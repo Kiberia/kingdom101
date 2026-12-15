@@ -15,6 +15,9 @@ export class GameApp {
     this.hud = null;
     this.menu = null;
     this._running = false;
+    this._lastDamage1 = 0;
+    this._lastDamage2 = 0;
+    this._damageReady = false;
     this._loop = this._loop.bind(this);
   }
 
@@ -99,6 +102,9 @@ export class GameApp {
     this.hud?.setRematchVisible(false);
     this.registry.reset();
     this.scene.resetUnits();
+    this._lastDamage1 = 0;
+    this._lastDamage2 = 0;
+    this._damageReady = false;
     this._join({
       ...last,
       setStatus: (t) => this.hud?.banner(t, 900),
@@ -110,6 +116,9 @@ export class GameApp {
     this.session = null;
     this.registry.reset();
     this.scene.resetUnits();
+    this._lastDamage1 = 0;
+    this._lastDamage2 = 0;
+    this._damageReady = false;
     this.hud?.setRematchVisible(false);
     this.hud?.dispose();
     this.hud = null;
@@ -141,7 +150,24 @@ export class GameApp {
       },
       { step: snap.step, speed: snap.speed },
     );
+    // Truce / saint change wall meters without unit exit — float bulk deltas once.
+    this._popupTruceDamage(snap);
     this.hud?.applySnapshot(snap);
+  }
+
+  /** @param {Record<string, unknown>} snap */
+  _popupTruceDamage(snap) {
+    const d1 = Number(snap.damage1) || 0;
+    const d2 = Number(snap.damage2) || 0;
+    if (this._damageReady && snap.notice === 'truce') {
+      const delta1 = d1 - this._lastDamage1;
+      const delta2 = d2 - this._lastDamage2;
+      if (Math.abs(delta1) > 0.05) this.scene.popupWallDelta(1, delta1);
+      if (Math.abs(delta2) > 0.05) this.scene.popupWallDelta(2, delta2);
+    }
+    this._lastDamage1 = d1;
+    this._lastDamage2 = d2;
+    this._damageReady = true;
   }
 
   _loop() {

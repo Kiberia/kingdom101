@@ -18,6 +18,7 @@ export const SERVER_ERRORS = {
   round_closed: 'В этом раунде ходить уже нельзя',
   match_over: 'Матч уже закончен',
   spawning: 'Подождите — юниты ещё выходят из ворот',
+  marching: 'Марш ещё идёт — подождите',
 };
 
 const JOIN_DELAY_MS = 150;

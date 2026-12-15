@@ -638,10 +638,19 @@ body,
   grid-template-columns: repeat(4, 1fr);
   gap: 6px;
   margin-top: 6px;
+  align-items: center;
 }
 
 .color-order.visible {
   display: grid;
+}
+
+.color-order .order-cancel {
+  grid-column: 1 / -1;
+  padding: 0.35rem 0.6rem;
+  font-size: 0.75rem;
+  border-width: 2px;
+  box-shadow: none;
 }
 
 .color-order button {

@@ -9,21 +9,6 @@ import {
 } from '../cards/catalog.js';
 import { tipForCard } from '../cards/rulesText.js';
 
-const NOTICE_RU = {
-  loading: 'Загрузка…',
-  played: 'Карта сыграна',
-  queen: 'Трендосетер заказал цвет',
-  six: 'Застрельщик — покройте!',
-  seven: 'Налётчик: добор и пропуск хода',
-  red_king: 'Инфильтратор: соперник берёт 5',
-  ace: 'Чемпион: соперник пропускает ход',
-  drew: 'Карта взята из колоды',
-  passed: 'Ход передан',
-  timeout: 'Время вышло',
-  truce: 'Перемирие!',
-  round: 'Новый раунд',
-};
-
 const ERROR_RU = {
   not_your_turn: 'Сейчас ход соперника',
   unknown_card: 'Неизвестная карта',
@@ -36,7 +21,55 @@ const ERROR_RU = {
   round_closed: 'В этом раунде ходить уже нельзя',
   match_over: 'Матч уже закончен',
   spawning: 'Подождите — юниты ещё выходят из ворот',
+  marching: 'Марш ещё идёт — подождите',
 };
+
+/** Perspective notice lines — mirror Client/match.gd `_show_status`. */
+function noticeLine(s) {
+  const notice = String(s?.notice || '');
+  const yours = !!s?.yourTurn;
+  const ordered = s?.orderedColor ? COLOR_RU[s.orderedColor] || s.orderedColor : '';
+  switch (notice) {
+    case 'loading':
+      return 'Загрузка…';
+    case 'played':
+      return 'На поле вышли юниты';
+    case 'queen':
+      return yours
+        ? `Трендосетер: соперник заказал ${ordered}`
+        : `Трендосетер: вы заказали ${ordered}`;
+    case 'six':
+      return yours
+        ? 'Застрельщик: покройте его, берите карты, пока не найдётся'
+        : 'Соперник кроет Застрельщика';
+    case 'seven':
+      return yours
+        ? 'Агитатор: вы взяли две карты'
+        : 'Агитатор: соперник берёт две карты';
+    case 'red_king':
+      return yours
+        ? 'Инфильтратор: вы взяли пять карт'
+        : 'Инфильтратор: соперник берёт пять карт';
+    case 'ace':
+      return yours
+        ? 'Диверсант: соперник пропускает ход'
+        : 'Диверсант: вы пропускаете ход';
+    case 'drew':
+      return 'Карта взята в руку';
+    case 'passed':
+      return 'Нечем ходить';
+    case 'timeout':
+      return 'Время вышло, взята карта';
+    case 'truce':
+      return 'Раунд окончен: карты бьют вполовину, юниты ускорились';
+    case 'rush':
+      return 'Юниты ускорились';
+    case 'round':
+      return 'Новый раунд';
+    default:
+      return '';
+  }
+}
 
 const RANK_EMOJI = {
   '6': '📯',
@@ -156,14 +189,19 @@ export class Hud {
     }
     this.turnEl.textContent = turnText;
 
-    const notice = NOTICE_RU[s.notice] || '';
-    const extra =
-      s.sixChain > 0 ? ` · цепочка ×${s.sixChain}` : '';
+    let notice = noticeLine(s);
+    if (s.mustCover && s.notice !== 'six') {
+      const cover = s.yourTurn
+        ? 'Покройте Застрельщика'
+        : 'Соперник кроет Застрельщика';
+      notice = notice ? `${notice} · ${cover}` : cover;
+    }
+    const extra = s.sixChain > 0 ? ` · цепочка ×${s.sixChain}` : '';
     this.noticeEl.textContent = notice + extra;
-    if (s.orderedColor && !s.sixChain) {
+    if (s.orderedColor && !s.sixChain && s.notice !== 'queen') {
+      const base = notice ? notice + ' · заказ: ' : 'Заказ: ';
       this.noticeEl.innerHTML =
-        (notice ? notice + ' · заказ: ' : 'Заказ: ') +
-        `<span class="color-dot color-${s.orderedColor}"></span>`;
+        base + `<span class="color-dot color-${s.orderedColor}"></span>`;
     }
 
     if (
@@ -256,6 +294,7 @@ export class Hud {
           <div class="hand-list" id="hand-list"></div>
           <div class="color-order" id="color-order">
             ${COLORS.map((c) => `<button type="button" class="${c}" data-color="${c}" aria-label="${COLOR_RU[c]}" title="${COLOR_RU[c]}"></button>`).join('')}
+            <button type="button" class="btn btn-ghost order-cancel" id="order-cancel">Отмена</button>
           </div>
         </div>
         <div class="tip-box" id="tip-box">Наведите на карту — здесь правила способностей.
@@ -301,6 +340,13 @@ export class Hud {
 
     this.drawBtn.addEventListener('click', () => this.hooks.onDraw?.());
     this.colorOrder.addEventListener('click', (e) => {
+      if (e.target.closest('#order-cancel')) {
+        this.pendingQueen = null;
+        this.colorOrder.classList.remove('visible');
+        this.tipBox.textContent =
+          'Наведите на карту — здесь правила способностей.\nКнопка «Выпустить» ходит картой.';
+        return;
+      }
       const btn = e.target.closest('button[data-color]');
       if (!btn || !this.pendingQueen) return;
       const { color, rank } = this.pendingQueen;
@@ -435,10 +481,12 @@ export class Hud {
 
   _paintHourglass() {
     if (!this.hourFill) return;
-    // Mirror Client/match.gd: think timer when yours; else march; both when overlapping.
+    // Mirror Client/match.gd: show turnDeadline whenever set (incl. bot think),
+    // not only on your turn; march overlaps as "t · m".
     const now = Date.now();
+    const inBattle = this.snap?.phase === 'BATTLE';
     const turnLeft =
-      this._deadline && this._yours ? Math.max(0, this._deadline - now) : 0;
+      inBattle && this._deadline > 0 ? Math.max(0, this._deadline - now) : 0;
     const marchLeft =
       this._marching && this._marchUntil > now
         ? Math.max(0, this._marchUntil - now)
@@ -450,7 +498,11 @@ export class Hud {
     }
     const turnSec = Math.max(1, Number(this.snap?.turnSeconds) || 20);
     if (turnLeft > 0) {
-      this.hourFill.style.width = `${Math.min(1, turnLeft / (turnSec * 1000)) * 100}%`;
+      // Bot think uses a shorter window — scale bar to remaining deadline span.
+      const span = this._yours
+        ? turnSec * 1000
+        : Math.max(turnLeft, 1000);
+      this.hourFill.style.width = `${Math.min(1, turnLeft / span) * 100}%`;
     } else {
       this.hourFill.style.width = `${Math.min(1, marchLeft / Math.max(this._marchMs, 1)) * 100}%`;
     }

@@ -58,6 +58,8 @@ export class FieldScene {
     this._actors = new Map();
     this._removing = new Map();
     this._clouds = [];
+    /** Rising wall-damage / medic-heal / truce floats (Godot Label3D parity). */
+    this._floats = [];
     this._decorSpin = [];
     /** @type {UnitActor[]} */
     this._balconyKings = [];
@@ -89,6 +91,7 @@ export class FieldScene {
     this.resetUnits();
     this.unitPool.clear((a) => this.unitRoot.remove(a.root));
     this._clearBalconyKings();
+    this._clearFloats();
     this.renderer.dispose();
   }
 
@@ -195,6 +198,7 @@ export class FieldScene {
       c.mesh.material.dispose();
     }
     this._clouds = [];
+    this._clearFloats();
   }
 
   _tickSec() {
@@ -358,6 +362,20 @@ export class FieldScene {
       actor.facePlayer(u.player, this.localPlayer);
       if (u.color === 'blue') actor.bluePhase = u.bluePhase ?? 0;
     }
+
+    // Wall hits / medic home heals from this tick's exit events (match.gd / field_view).
+    this._popupExits(removed || []);
+  }
+
+  /**
+   * Bulk Δ on a player's wall meter (truce rebellion / saint heal) — no unit exit.
+   * @param {number} wallPlayer 1 or 2
+   * @param {number} delta signed damage change (negative = heal)
+   */
+  popupWallDelta(wallPlayer, delta) {
+    if (Math.abs(delta) <= 0.05) return;
+    const seat = wallPlayer === 2 ? 2 : 1;
+    this._spawnFloat(this._homeX(seat), 0, Math.abs(delta), delta < 0);
   }
 
   render() {
@@ -365,6 +383,7 @@ export class FieldScene {
     this._tickPlayback(dt);
     this._tickRemoving(dt);
     this._tickClouds(dt);
+    this._tickFloats(dt);
     this._tickDecor(dt);
     for (const k of this._balconyKings) k.update(dt);
     this.renderer.render(this.scene, this.camera);
@@ -391,6 +410,10 @@ export class FieldScene {
    * local home at z≈0, enemy at z≈length, lane = server y. No invented pads/weaves.
    * `vizScale` is a uniform presentation scale only (like camera zoom).
    */
+  _homeX(player) {
+    return player === 1 ? this.minX : this.maxX;
+  }
+
   _worldPos(sx, sy) {
     const home = this.localPlayer === 1 ? this.minX : this.maxX;
     const enemy = this.localPlayer === 1 ? this.maxX : this.minX;
@@ -398,6 +421,90 @@ export class FieldScene {
     let along = 0;
     if (length > 1e-4) along = (sx - home) / (enemy - home);
     return new THREE.Vector3(sy * this.vizScale, 0.02, along * length * this.vizScale);
+  }
+
+  /** @param {object[]} removed */
+  _popupExits(removed) {
+    for (const ev of removed) {
+      if (!ev || String(ev.reason || '') !== 'exit') continue;
+      const amount = Number(ev.power) || 0;
+      if (amount <= 0.05) continue;
+      const heal = String(ev.color || '') === 'green';
+      this._spawnFloat(+ev.x, +ev.y, amount, heal);
+    }
+  }
+
+  /**
+   * @param {number} sx server x
+   * @param {number} sy server y
+   * @param {number} amount
+   * @param {boolean} heal
+   */
+  _spawnFloat(sx, sy, amount, heal) {
+    if (amount <= 0.05) return;
+    const text = floatText(amount);
+    const canvas = document.createElement('canvas');
+    canvas.width = 128;
+    canvas.height = 64;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.font = 'bold 42px "Segoe UI", system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.lineWidth = 6;
+    ctx.strokeStyle = 'rgba(10, 10, 14, 0.9)';
+    ctx.fillStyle = heal ? '#61e07a' : '#f26b2e';
+    ctx.strokeText(text, 64, 34);
+    ctx.fillText(text, 64, 34);
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    const mat = new THREE.SpriteMaterial({
+      map: tex,
+      transparent: true,
+      depthTest: false,
+      depthWrite: false,
+    });
+    const sprite = new THREE.Sprite(mat);
+    const world = this._worldPos(sx, sy);
+    const jitterX = (Math.random() - 0.5) * 0.36 * this.vizScale;
+    const jitterZ = (Math.random() - 0.5) * 0.16 * this.vizScale;
+    sprite.position.set(world.x + jitterX, 1.15, world.z + jitterZ);
+    sprite.scale.set(2.2, 1.1, 1);
+    this.fxRoot.add(sprite);
+    this._floats.push({
+      sprite,
+      t: 0,
+      life: 0.95,
+      rise: 1.35,
+      driftX: (Math.random() - 0.5) * 0.24 * this.vizScale,
+    });
+  }
+
+  _tickFloats(dt) {
+    for (let i = this._floats.length - 1; i >= 0; i--) {
+      const f = this._floats[i];
+      f.t += dt;
+      const k = f.t / f.life;
+      f.sprite.position.y += dt * (f.rise / f.life);
+      f.sprite.position.x += dt * f.driftX;
+      f.sprite.material.opacity = k < 0.3 ? 1 : Math.max(0, 1 - (k - 0.3) / 0.7);
+      if (k >= 1) {
+        this.fxRoot.remove(f.sprite);
+        f.sprite.material.map?.dispose();
+        f.sprite.material.dispose();
+        this._floats.splice(i, 1);
+      }
+    }
+  }
+
+  _clearFloats() {
+    for (const f of this._floats) {
+      this.fxRoot.remove(f.sprite);
+      f.sprite.material.map?.dispose();
+      f.sprite.material.dispose();
+    }
+    this._floats = [];
   }
 
   _tickPlayback(dt) {
@@ -1003,4 +1110,10 @@ export class FieldScene {
       this.scene.add(this.sun.target);
     }
   }
+}
+
+/** @param {number} amount */
+function floatText(amount) {
+  const n = Number(amount) || 0;
+  return Math.abs(n - Math.round(n)) < 0.05 ? String(Math.round(n)) : n.toFixed(1);
 }
