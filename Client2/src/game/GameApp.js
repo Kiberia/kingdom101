@@ -70,7 +70,10 @@ export class GameApp {
       await this.session.start({ serverHttp, name, vsBot });
       setStatus?.(vsBot ? 'Ожидание бота…' : 'В очереди…');
     } catch (e) {
-      setStatus?.(`Ошибка: ${e.message || e}`);
+      const why = String(e?.message || e);
+      setStatus?.(
+        `Ошибка: ${why}. Оставьте поле «Сервер» пустым (прокси Vite) и откройте клиент на порту 5173.`,
+      );
     }
   }
 

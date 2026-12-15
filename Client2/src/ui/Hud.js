@@ -385,12 +385,12 @@ export function buildMenu(root, { onStart }) {
       <div class="panel menu-card">
         <div class="brand">Kingdom101</div>
         <div class="brand-sub">Воксельный двор · три ворота · до 101</div>
-        <div class="build-stamp" id="build-stamp">build hand-decel</div>
+        <div class="build-stamp" id="build-stamp">build sock-proxy</div>
         <div class="menu-form">
           <label for="player-name-input">Имя полководца</label>
           <input id="player-name-input" maxlength="18" value="Danil" autocomplete="off" />
-          <label for="server-url-input">Сервер</label>
-          <input id="server-url-input" value="${defaultServer()}" autocomplete="off" />
+          <label for="server-url-input">Сервер (оставьте пустым — через этот же адрес)</label>
+          <input id="server-url-input" value="" placeholder="${defaultServer()}" autocomplete="off" />
           <div class="menu-actions">
             <button class="btn btn-primary" id="btn-bot" type="button">Играть с ботом</button>
             <button class="btn btn-ghost" id="btn-pvp" type="button">В очередь PvP</button>
@@ -408,7 +408,9 @@ export function buildMenu(root, { onStart }) {
     status.textContent = 'Подключение…';
     onStart({
       name: nameInput.value.trim() || 'Игрок',
-      serverHttp: urlInput.value.trim() || defaultServer(),
+      // Empty / loopback-on-remote → same-origin so Vite proxies /wsjs to :8080.
+      // Typing http://127.0.0.1:8080 from a port-forwarded preview hits YOUR laptop, not the VM.
+      serverHttp: resolveServerHttp(urlInput.value.trim()),
       vsBot,
       setStatus: (t) => {
         status.textContent = t;
@@ -428,10 +430,26 @@ export function buildMenu(root, { onStart }) {
 }
 
 function defaultServer() {
-  const { protocol, hostname } = window.location;
-  if (hostname === 'localhost' || hostname === '127.0.0.1') {
-    return `${protocol}//${hostname}:8080`;
-  }
-  // Same-origin via Vite proxy
+  // Always same-origin: Vite proxies /wsjs → game server. Works for local
+  // and for Cursor/cloud port-forward of :5173 without exposing :8080.
   return window.location.origin;
+}
+
+/** @param {string} raw */
+function resolveServerHttp(raw) {
+  const v = (raw || '').trim();
+  if (!v) return defaultServer();
+  try {
+    const u = new URL(v, window.location.origin);
+    const pageHost = window.location.hostname;
+    const pageIsLocal = pageHost === 'localhost' || pageHost === '127.0.0.1';
+    const targetIsLoopback = u.hostname === 'localhost' || u.hostname === '127.0.0.1';
+    // Remote preview + loopback target would never reach the VM's Spring server.
+    if (!pageIsLocal && targetIsLoopback) {
+      return defaultServer();
+    }
+    return u.origin;
+  } catch {
+    return defaultServer();
+  }
 }
