@@ -61,8 +61,8 @@ export class GameApp {
           },
         });
       }
-      this.hud.banner('Загрузка…', 1600);
       // Server opens the match (and hourglass) only after every seat signals ready.
+      // «В бой!» banner fires from Hud on the first BATTLE snapshot.
       try {
         this.session.loadingComplete();
       } catch (e) {

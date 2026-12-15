@@ -19,8 +19,9 @@
   --ok: #7dff8a;
   --shadow: rgba(0, 0, 0, 0.45);
   --radius: 14px;
-  --font-display: "Russo One", sans-serif;
-  --font-ui: "Nunito", system-ui, sans-serif;
+  /* Local stack only — no CDN fonts (offline / preview safe). */
+  --font-display: "Segoe UI Black", "Arial Black", "Helvetica Neue", Impact, sans-serif;
+  --font-ui: "Segoe UI", "Trebuchet MS", "Helvetica Neue", system-ui, sans-serif;
 }
 
 * {
@@ -333,8 +334,15 @@ body,
   margin-top: 2px;
 }
 
-.hourglass {
+.hourglass-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   margin-top: 8px;
+}
+
+.hourglass {
+  flex: 1;
   height: 10px;
   border-radius: 99px;
   background: rgba(0, 0, 0, 0.4);
@@ -349,6 +357,15 @@ body,
   transform-origin: left center;
   background: linear-gradient(90deg, #ffd56a, #ff8a3a);
   transition: width 0.2s linear;
+}
+
+.hourglass-sec {
+  min-width: 2.4rem;
+  font-size: 0.85rem;
+  font-weight: 800;
+  color: var(--gold);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
 }
 
 .turn-flash {

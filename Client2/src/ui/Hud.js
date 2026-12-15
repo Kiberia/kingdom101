@@ -107,6 +107,12 @@ export class Hud {
     this.playerBar.style.width = `${Math.min(100, (dSelf / lose) * 100)}%`;
     this.enemyBar.style.width = `${Math.min(100, (dEnemy / lose) * 100)}%`;
 
+    if (s.phase === 'BATTLE' && !this._wasBattle) {
+      this._wasBattle = true;
+      this.banner('В бой!', 1200);
+    }
+    if (s.phase === 'LOADING') this._wasBattle = false;
+
     let turnText = 'Ожидание…';
     if (s.phase === 'GAMEOVER') {
       const r = s.matchResult;
@@ -189,7 +195,10 @@ export class Hud {
         <div class="panel center-status" id="center-status">
           <div class="turn" id="turn-label">Подключение…</div>
           <div class="notice" id="notice-label"></div>
-          <div class="hourglass"><i id="hourglass-fill"></i></div>
+          <div class="hourglass-row">
+            <div class="hourglass"><i id="hourglass-fill"></i></div>
+            <div class="hourglass-sec" id="hourglass-sec"></div>
+          </div>
         </div>
         <div class="panel king-chip" id="player-chip">
           <div class="portrait">👑</div>
@@ -239,6 +248,8 @@ export class Hud {
     this.noticeEl = this.root.querySelector('#notice-label');
     this.centerEl = this.root.querySelector('#center-status');
     this.hourFill = this.root.querySelector('#hourglass-fill');
+    this.hourSec = this.root.querySelector('#hourglass-sec');
+    this._wasBattle = false;
     this.discardEl = this.root.querySelector('#discard-card');
     this.orderHint = this.root.querySelector('#order-hint');
     this.deckCount = this.root.querySelector('#deck-count');
@@ -368,12 +379,17 @@ export class Hud {
     if (!this.hourFill) return;
     if (!this._deadline || !this._yours) {
       this.hourFill.style.width = this._yours ? '100%' : '0%';
+      if (this.hourSec) this.hourSec.textContent = '';
       return;
     }
-    const left = this._deadline - Date.now();
-    const sec = 20;
-    const w = Math.max(0, Math.min(1, left / (sec * 1000)));
+    const leftMs = this._deadline - Date.now();
+    const turnSec = Math.max(1, Number(this.snap?.turnSeconds) || 20);
+    const w = Math.max(0, Math.min(1, leftMs / (turnSec * 1000)));
     this.hourFill.style.width = `${w * 100}%`;
+    if (this.hourSec) {
+      const leftSec = Math.max(0, Math.ceil(leftMs / 1000));
+      this.hourSec.textContent = leftSec > 0 ? `${leftSec} с` : '';
+    }
   }
 }
 
@@ -388,18 +404,18 @@ export function buildMenu(root, { onStart }) {
       <div class="panel menu-card">
         <div class="brand">Kingdom101</div>
         <div class="brand-sub">Воксельный двор · три ворота · до 101</div>
-        <div class="build-stamp" id="build-stamp">build sock-proxy</div>
+        <div class="build-stamp" id="build-stamp">build play-ready</div>
         <div class="menu-form">
           <label for="player-name-input">Имя полководца</label>
           <input id="player-name-input" maxlength="18" value="Danil" autocomplete="off" />
-          <label for="server-url-input">Сервер (оставьте пустым — через этот же адрес)</label>
-          <input id="server-url-input" value="" placeholder="${defaultServer()}" autocomplete="off" />
+          <label for="server-url-input">Сервер (пусто = этот же адрес, прокси Vite)</label>
+          <input id="server-url-input" value="" placeholder="пусто — рекомендуется" autocomplete="off" />
           <div class="menu-actions">
             <button class="btn btn-primary" id="btn-bot" type="button">Играть с ботом</button>
             <button class="btn btn-ghost" id="btn-pvp" type="button">В очередь PvP</button>
           </div>
         </div>
-        <div class="menu-hint">Одна колода на двоих. Ходы по очереди. Пустая рука — перемирие. Побеждает тот, чья стена устояла дольше.</div>
+        <div class="menu-hint">Запуск: <code>./scripts/play.sh</code> · сервер пустой · «Играть с ботом». Одна колода, ходы по очереди, пустая рука — перемирие.</div>
         <div class="menu-status" id="menu-status"></div>
       </div>
     </div>
