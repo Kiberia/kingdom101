@@ -18,6 +18,7 @@ export const SERVER_ERRORS = {
   round_closed: 'В этом раунде ходить уже нельзя',
   match_over: 'Матч уже закончен',
   spawning: 'Подождите — юниты ещё выходят из ворот',
+  marching: 'Марш ещё идёт — подождите',
 };
 
 const JOIN_DELAY_MS = 150;
@@ -188,6 +189,16 @@ export class MatchSession {
     });
   }
 
+  /** Client finished warmup; server opens battle once every seat has sent this. */
+  loadingComplete() {
+    if (!this.inMatch) throw new Error('Not in a match');
+    this._stomp.sendJson('/app/loadingComplete', {
+      roomId: this._roomId,
+      playerId: this._playerId,
+      streamKey: this._streamKey,
+    });
+  }
+
   canPlayCard(color, rank) {
     return isPlayableInSnapshot(this._snapshot, color, rank);
   }
@@ -247,11 +258,15 @@ export class MatchSession {
     this._roomId = String(parsed.roomId);
     this._streamKey = String(parsed.streamKey ?? '');
     this._stopQueuePing();
-    this.onAssign?.(parsed);
 
-    if (!this._streamKey) return;
+    if (!this._streamKey) {
+      this.onAssign?.(parsed);
+      return;
+    }
 
+    // Subscribe before warmup/loadingComplete so the opening BATTLE snapshot is not missed.
     this._stomp.subscribe(`/topic/room/${this._roomId}/${this._streamKey}`);
+    this.onAssign?.(parsed);
 
     const { _roomId: roomId, _streamKey: streamKey, _playerId: playerId } = this;
     const gen = this._joinGeneration;

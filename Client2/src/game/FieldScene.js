@@ -58,6 +58,11 @@ export class FieldScene {
     this._actors = new Map();
     this._removing = new Map();
     this._clouds = [];
+    /** Rising wall-damage / medic-heal / truce floats (Godot Label3D parity). */
+    this._floats = [];
+    /** Short-lived gate spawn flashes (Godot `_pulse_gate`). */
+    this._gatePulses = [];
+    this._gatePulseGen = new Map();
     this._decorSpin = [];
     /** @type {UnitActor[]} */
     this._balconyKings = [];
@@ -89,6 +94,7 @@ export class FieldScene {
     this.resetUnits();
     this.unitPool.clear((a) => this.unitRoot.remove(a.root));
     this._clearBalconyKings();
+    this._clearFloats();
     this.renderer.dispose();
   }
 
@@ -195,6 +201,9 @@ export class FieldScene {
       c.mesh.material.dispose();
     }
     this._clouds = [];
+    this._clearFloats();
+    this._clearGatePulses();
+    this._gatePulseGen.clear();
   }
 
   _tickSec() {
@@ -304,6 +313,8 @@ export class FieldScene {
     }
 
     // Spawn new tracks / actors — teleport from pre-warmed pool (no mid-wave builds).
+    // One short pulse per gate that released a unit this snapshot (Godot field_view).
+    const pulsedGates = new Set();
     for (const [id, u] of alive) {
       const metaU = resolve(u);
       const vizKey = `${metaU.rank}:${metaU.escort ? 'e' : 'c'}:${metaU.color}`;
@@ -313,7 +324,8 @@ export class FieldScene {
         this._actors.delete(id);
         actor = null;
       }
-      if (!this._tracks.has(id)) {
+      const isNew = !this._tracks.has(id);
+      if (isNew) {
         this._tracks.set(id, {
           samples: [{ t: sampleT, x: +u.x, y: +u.y }],
           dying: false,
@@ -326,6 +338,11 @@ export class FieldScene {
           lastWx: null,
           lastWz: null,
         });
+        const gateKey = this._gateKey(this._homeX(u.player === 2 ? 2 : 1), this._nearestGateY(+u.y));
+        if (!pulsedGates.has(gateKey)) {
+          pulsedGates.add(gateKey);
+          this._pulseGate(u.player === 2 ? 2 : 1, +u.y);
+        }
       }
       if (!actor) {
         const unitR = this.visualRadius(u.radius != null ? +u.radius : this.radius);
@@ -358,6 +375,20 @@ export class FieldScene {
       actor.facePlayer(u.player, this.localPlayer);
       if (u.color === 'blue') actor.bluePhase = u.bluePhase ?? 0;
     }
+
+    // Wall hits / medic home heals from this tick's exit events (match.gd / field_view).
+    this._popupExits(removed || []);
+  }
+
+  /**
+   * Bulk Δ on a player's wall meter (truce rebellion / saint heal) — no unit exit.
+   * @param {number} wallPlayer 1 or 2
+   * @param {number} delta signed damage change (negative = heal)
+   */
+  popupWallDelta(wallPlayer, delta) {
+    if (Math.abs(delta) <= 0.05) return;
+    const seat = wallPlayer === 2 ? 2 : 1;
+    this._spawnFloat(this._homeX(seat), 0, Math.abs(delta), delta < 0);
   }
 
   render() {
@@ -365,6 +396,8 @@ export class FieldScene {
     this._tickPlayback(dt);
     this._tickRemoving(dt);
     this._tickClouds(dt);
+    this._tickFloats(dt);
+    this._tickGatePulses(dt);
     this._tickDecor(dt);
     for (const k of this._balconyKings) k.update(dt);
     this.renderer.render(this.scene, this.camera);
@@ -378,7 +411,7 @@ export class FieldScene {
 
   _unitScale() {
     // Full silhouette ≈ 2 * visualRadius * UNIT_DIAMS (see UnitActor)
-    return (2 * this.visualRadius() * 2.2) / 32;
+    return (2 * this.visualRadius() * 5.5) / 32;
   }
 
   /** Server depth span in world metres. */
@@ -391,6 +424,10 @@ export class FieldScene {
    * local home at z≈0, enemy at z≈length, lane = server y. No invented pads/weaves.
    * `vizScale` is a uniform presentation scale only (like camera zoom).
    */
+  _homeX(player) {
+    return player === 1 ? this.minX : this.maxX;
+  }
+
   _worldPos(sx, sy) {
     const home = this.localPlayer === 1 ? this.minX : this.maxX;
     const enemy = this.localPlayer === 1 ? this.maxX : this.minX;
@@ -398,6 +435,162 @@ export class FieldScene {
     let along = 0;
     if (length > 1e-4) along = (sx - home) / (enemy - home);
     return new THREE.Vector3(sy * this.vizScale, 0.02, along * length * this.vizScale);
+  }
+
+  /** @param {object[]} removed */
+  _popupExits(removed) {
+    for (const ev of removed) {
+      if (!ev || String(ev.reason || '') !== 'exit') continue;
+      const amount = Number(ev.power) || 0;
+      if (amount <= 0.05) continue;
+      const heal = String(ev.color || '') === 'green';
+      this._spawnFloat(+ev.x, +ev.y, amount, heal);
+    }
+  }
+
+  /**
+   * @param {number} sx server x
+   * @param {number} sy server y
+   * @param {number} amount
+   * @param {boolean} heal
+   */
+  _spawnFloat(sx, sy, amount, heal) {
+    if (amount <= 0.05) return;
+    const text = floatText(amount);
+    const canvas = document.createElement('canvas');
+    canvas.width = 128;
+    canvas.height = 64;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.font = 'bold 42px "Segoe UI", system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.lineWidth = 6;
+    ctx.strokeStyle = 'rgba(10, 10, 14, 0.9)';
+    ctx.fillStyle = heal ? '#61e07a' : '#f26b2e';
+    ctx.strokeText(text, 64, 34);
+    ctx.fillText(text, 64, 34);
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    const mat = new THREE.SpriteMaterial({
+      map: tex,
+      transparent: true,
+      depthTest: false,
+      depthWrite: false,
+    });
+    const sprite = new THREE.Sprite(mat);
+    const world = this._worldPos(sx, sy);
+    const jitterX = (Math.random() - 0.5) * 0.36 * this.vizScale;
+    const jitterZ = (Math.random() - 0.5) * 0.16 * this.vizScale;
+    sprite.position.set(world.x + jitterX, 1.15, world.z + jitterZ);
+    sprite.scale.set(2.2, 1.1, 1);
+    this.fxRoot.add(sprite);
+    this._floats.push({
+      sprite,
+      t: 0,
+      life: 0.95,
+      rise: 1.35,
+      driftX: (Math.random() - 0.5) * 0.24 * this.vizScale,
+    });
+  }
+
+  _tickFloats(dt) {
+    for (let i = this._floats.length - 1; i >= 0; i--) {
+      const f = this._floats[i];
+      f.t += dt;
+      const k = f.t / f.life;
+      f.sprite.position.y += dt * (f.rise / f.life);
+      f.sprite.position.x += dt * f.driftX;
+      f.sprite.material.opacity = k < 0.3 ? 1 : Math.max(0, 1 - (k - 0.3) / 0.7);
+      if (k >= 1) {
+        this.fxRoot.remove(f.sprite);
+        f.sprite.material.map?.dispose();
+        f.sprite.material.dispose();
+        this._floats.splice(i, 1);
+      }
+    }
+  }
+
+  _clearFloats() {
+    for (const f of this._floats) {
+      this.fxRoot.remove(f.sprite);
+      f.sprite.material.map?.dispose();
+      f.sprite.material.dispose();
+    }
+    this._floats = [];
+  }
+
+  _nearestGateY(y) {
+    const gates = this.gateY?.length ? this.gateY : [-2, 0, 2];
+    let best = gates[0];
+    let bestD = Math.abs(y - best);
+    for (const gy of gates) {
+      const d = Math.abs(y - gy);
+      if (d < bestD) {
+        bestD = d;
+        best = gy;
+      }
+    }
+    return best;
+  }
+
+  _gateKey(gateX, gateY) {
+    return `${Number(gateX).toFixed(3)}:${Number(gateY).toFixed(3)}`;
+  }
+
+  /**
+   * Short flash at the releasing gate (Godot `_pulse_gate`).
+   * @param {number} player
+   * @param {number} y server lane
+   */
+  _pulseGate(player, y) {
+    const seat = player === 2 ? 2 : 1;
+    const gateX = this._homeX(seat);
+    const gateY = this._nearestGateY(y);
+    const key = this._gateKey(gateX, gateY);
+    this._gatePulseGen.set(key, (this._gatePulseGen.get(key) || 0) + 1);
+    const ours = seat === this.localPlayer;
+    const color = ours ? 0xf0d090 : 0xa0a8c0;
+    const mat = new THREE.MeshBasicMaterial({
+      color,
+      transparent: true,
+      opacity: 0.9,
+      depthWrite: false,
+    });
+    const mesh = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.24, 0.08, 20), mat);
+    const world = this._worldPos(gateX, gateY);
+    mesh.position.set(world.x, 0.06, world.z);
+    mesh.scale.set(1, 1, 1);
+    this.fxRoot.add(mesh);
+    this._gatePulses.push({ mesh, t: 0, life: 0.34, key });
+  }
+
+  _tickGatePulses(dt) {
+    for (let i = this._gatePulses.length - 1; i >= 0; i--) {
+      const p = this._gatePulses[i];
+      p.t += dt;
+      const k = Math.min(1, p.t / p.life);
+      // Pop out quickly, then fade (Godot: scale 1.7 over 0.12s, alpha→0 over 0.34s).
+      const grow = k < 0.35 ? 1 + (k / 0.35) * 0.7 : 1.7;
+      p.mesh.scale.set(grow, 1 + k * 1.2, grow);
+      p.mesh.material.opacity = 0.9 * (1 - k);
+      if (k >= 1) {
+        this.fxRoot.remove(p.mesh);
+        p.mesh.geometry.dispose();
+        p.mesh.material.dispose();
+        this._gatePulses.splice(i, 1);
+      }
+    }
+  }
+
+  _clearGatePulses() {
+    for (const p of this._gatePulses) {
+      this.fxRoot.remove(p.mesh);
+      p.mesh.geometry.dispose();
+      p.mesh.material.dispose();
+    }
+    this._gatePulses = [];
   }
 
   _tickPlayback(dt) {
@@ -1003,4 +1196,10 @@ export class FieldScene {
       this.scene.add(this.sun.target);
     }
   }
+}
+
+/** @param {number} amount */
+function floatText(amount) {
+  const n = Number(amount) || 0;
+  return Math.abs(n - Math.round(n)) < 0.05 ? String(Math.round(n)) : n.toFixed(1);
 }

@@ -54,22 +54,66 @@ public class RoomService {
         return room;
     }
 
+    /**
+     * Room is assigned but battle stays closed until every seat sends
+     * {@code /app/loadingComplete}. The bot seat is marked ready immediately.
+     * No field tick and no hourglass until then.
+     */
     public void startRoom(RoomState room) {
         synchronized (room) {
-            bootstrapBattle(room);
-            pushState(room);
-            ScheduledFuture<?> future = scheduler.scheduleAtFixedRate(
-                    () -> tick(room.getRoomId()),
-                    FieldRules.STEP_MS,
-                    FieldRules.STEP_MS,
-                    TimeUnit.MILLISECONDS);
-            tickTimers.put(room.getRoomId(), future);
+            room.setPhase(GamePhase.LOADING);
+            room.setTurnDeadlineMs(0);
+            if (room.isVsBot()) {
+                room.markLoadingComplete(room.getBotPlayerNumber());
+            }
+        }
+    }
+
+    /**
+     * Client finished warmup (models / field). When both seats are ready, deal and open the match.
+     */
+    public void loadingComplete(String roomId, String playerId, String streamKey) {
+        RoomState room = rooms.get(roomId);
+        if (room == null) {
+            return;
+        }
+        synchronized (room) {
+            int player = room.authorize(playerId, streamKey);
+            if (player < 0) {
+                return;
+            }
+            if (room.getPhase() != GamePhase.LOADING) {
+                // Late or duplicate — resend current state so the client can catch up.
+                sendState(room, player);
+                return;
+            }
+            room.markLoadingComplete(player);
+            if (!room.allLoadingComplete()) {
+                sendState(room, player);
+                return;
+            }
+            beginBattle(room);
         }
     }
 
     /** One server field tick (package-visible for handoff tests). */
     void stepBattleTick(String roomId) {
         tick(roomId);
+    }
+
+    private void beginBattle(RoomState room) {
+        if (room.getPhase() != GamePhase.LOADING) {
+            return;
+        }
+        bootstrapBattle(room);
+        pushState(room);
+        cancelTick(room.getRoomId());
+        ScheduledFuture<?> future = scheduler.scheduleAtFixedRate(
+                () -> tick(room.getRoomId()),
+                FieldRules.STEP_MS,
+                FieldRules.STEP_MS,
+                TimeUnit.MILLISECONDS);
+        tickTimers.put(room.getRoomId(), future);
     }
 
     private void bootstrapBattle(RoomState room) {
@@ -400,8 +444,8 @@ public class RoomService {
     }
 
     /**
-     * A player with no legal card passes the turn. Units are not moved here:
-     * anything already on the field keeps walking on the clock.
+     * A player with no legal card passes the turn. Pass opens a march window
+     * (same as a play handoff) so units on the field keep moving.
      * Each player is offered the turn at most once, so two stuck players do not spin.
      */
     private void resolveStuck(RoomState room) {

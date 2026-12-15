@@ -28,7 +28,13 @@ Matchmaking is unchanged: the client sends `/app/join` and `/app/queue/ping`. Th
 
 The client builds the field from these numbers. It does not keep its own copy of the width or the paces. Presentation is a top-down field: red is faster, green heals, yellow is shielded, blue weaves. Server collision stays a circle of `radius` on the 2D plane. Assign and snapshots also carry `gateY` and `waveGapMs`.
 
-Sockets: SockJS stays on `/wsjs`. Godot connects to the raw WebSocket `/ws` and speaks STOMP. After subscribing to `/topic/room/{roomId}/{streamKey}`, the client sends `/app/sync` so a snapshot that raced the subscription is sent again.
+Sockets: SockJS stays on `/wsjs`. Godot connects to the raw WebSocket `/ws` and speaks STOMP. After room-assign, the room stays in phase `LOADING` with `turnDeadlineMs` 0 until every seat sends `/app/loadingComplete` (the bot seat is marked ready immediately). Only then does the server deal, run `openMatch`, start the field tick, and open the hourglass / bot wait. After subscribing to `/topic/room/{roomId}/{streamKey}`, the client sends `/app/loadingComplete` once warmup is done, then `/app/sync` so a snapshot that raced the subscription is sent again.
+
+`/app/loadingComplete`
+
+```json
+{ "roomId": "room_ab12cd34", "playerId": "p", "streamKey": "secret" }
+```
 
 ## Cards
 
@@ -73,11 +79,11 @@ Color unit traits are also tags (`colorTags` in `shared/cards.json`): `swift` (�
 
 Moves the top card of the shared deck into their hand. It does not spawn units, does not end the turn, and does not move `turnDeadlineMs`. A second draw in the same turn is `already_drew`. The snapshot field `drew` is true after that one card.
 
-The player whose turn it is has 20 seconds (`turnSeconds` in `shared/cards.json`). The snapshot carries `turnDeadlineMs`, a unix epoch millisecond. If they have not played when that moment arrives, they take the top card of the shared deck only when they have not drawn yet, and the turn passes (`notice` is `timeout`). If their hand has no legal card and they have already drawn or the shared deck is empty, the turn passes at once (`notice` is `passed`). After a play, units march for `marchMs` (5 s at `speed` 0.4) while that next seat's hourglass / bot wait runs in parallel; when the march window ends with no new play, pace eases to 0 over `decelMs` (3 s), then the field freezes.
+The player whose turn it is has 20 seconds (`turnSeconds` in `shared/cards.json`). The snapshot carries `turnDeadlineMs`, a unix epoch millisecond. If they have not played when that moment arrives, they take the top card of the shared deck only when they have not drawn yet, and the turn passes (`notice` is `timeout`). If their hand has no legal card and they have already drawn or the shared deck is empty, the turn passes at once (`notice` is `passed`). Every turn handoff (play, pass, timeout) opens a march window: units march for `marchMs` (5 s at `speed` 0.4) while that next seat's hourglass / bot wait runs in parallel; when the march window ends with no new play, pace eases to `thinkSpeed` (`0.01`) over `decelMs` (3 s) — never a hard freeze at 0.
 
 Rejected actions come back as `{ "error": "missing_card" }` on the player's room topic. Codes: `not_your_turn`, `unknown_card`, `missing_card`, `illegal_card`, `empty_deck`, `already_drew`, `must_play`, `choose_color`, `spawning`, `round_closed`, `match_over`.
 
-After a play, gate waves may still be queued (`spawning`) — plays/draws are rejected until they finish. The march window (`marching`, `marchMs` ms at `speed` 0.4) then runs in parallel with the next seat's hourglass / bot wait (`marchUntilMs` on the snapshot); that player may act before it ends. When the window closes with no new play, pace eases over `decelMs` then freezes.
+After a play, gate waves may still be queued (`spawning`) — plays/draws are rejected until they finish. The march window (`marching`, `marchMs` ms at `speed` 0.4) then runs in parallel with the next seat's hourglass / bot wait (`marchUntilMs` on the snapshot); that player may act before it ends. Pass and timeout open the same march window. When the window closes with no new play, pace eases over `decelMs` to `thinkSpeed` (`0.01`).
 
 ## Units
 

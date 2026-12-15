@@ -391,7 +391,7 @@ public final class MotionStepTest {
         check(FieldRules.RADIUS == 0.05, "radius");
         check(FieldRules.STEP == 0.05, "step");
         check(FieldRules.SPEED == 0.4, "speed");
-        check(FieldRules.THINK_SPEED == 0.0, "think");
+        check(FieldRules.THINK_SPEED == 0.01, "think crawl");
         check(FieldRules.FAST_SPEED == 1.8, "fast");
         check(FieldRules.MARCH_MS == 5000L, "march ms");
         check(FieldRules.STEP_MS == 250, "step ms");

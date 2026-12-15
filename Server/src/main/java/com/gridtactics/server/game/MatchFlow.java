@@ -17,9 +17,10 @@ import java.util.List;
  * A seven makes the opponent take two cards from the shared deck, the red king five.
  * An ace skips the opponent's turn. A six must be covered. A queen orders the next color.
  * The deck is one shared pile. Its cards are drawn into a hand, never played from it.
- * Playing a card releases that many units, then a fixed march window runs; while a player
- * thinks the field is frozen. A player with no legal card and an empty shared deck passes
- * the turn. That does not move anyone.
+ * Playing a card releases that many units, then a fixed march window runs. Pass and timeout
+ * open the same march window. While a player thinks after the window, the field crawls at
+ * {@link FieldRules#THINK_SPEED} (never hard-stops at 0). A player with no legal card and an
+ * empty shared deck passes the turn.
  */
 public final class MatchFlow {
 
@@ -739,7 +740,7 @@ public final class MatchFlow {
 
     /**
      * The hourglass ran out. The player takes the top card of the shared deck, if any,
-     * and the turn passes. Nothing is spawned and units are not moved.
+     * and the turn passes. Nothing is spawned; the handoff still opens a march window.
      */
     public static void timeout(RoomState room) {
         if (room.getPhase() != GamePhase.BATTLE || room.isRoundClosed() || isSpawning(room)) {
@@ -767,7 +768,10 @@ public final class MatchFlow {
         giveTurn(room, player == 1 ? 2 : 1);
     }
 
-    /** Hands the turn over. Units already on the field keep the pace they had. */
+    /**
+     * Hands the turn over. Every seat handoff (including pass / skip) opens a march
+     * window so units on the field keep moving — same as after a play.
+     */
     public static void pass(RoomState room) {
         room.setRemoved(List.of());
         room.setNotice(PASSED);
@@ -795,6 +799,11 @@ public final class MatchFlow {
         room.setDrewThisTurn(false);
         room.setMustCover(false);
         room.setSixChain(0);
+        // Every turn start — play, pass, timeout, or skip — opens a march window.
+        // (play() also calls startMarch before giveTurn; refreshing the window is fine.)
+        if (!room.isRoundClosed()) {
+            startMarch(room, System.currentTimeMillis());
+        }
     }
 
     public static void finish(RoomState room, String winner) {
