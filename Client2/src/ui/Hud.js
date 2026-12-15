@@ -87,6 +87,14 @@ export class Hud {
     this._bannerT = setTimeout(() => this.bannerEl.classList.remove('show'), ms);
   }
 
+  setRematchVisible(visible, title) {
+    if (!this.rematchPanel) return;
+    this.rematchPanel.hidden = !visible;
+    if (visible && this.rematchTitle && title) {
+      this.rematchTitle.textContent = title;
+    }
+  }
+
   applySnapshot(s) {
     this.snap = s;
     if (!s) return;
@@ -118,16 +126,20 @@ export class Hud {
       const r = s.matchResult;
       turnText = r === 'WIN' ? 'Победа!' : r === 'LOSS' ? 'Поражение' : 'Ничья';
       this.banner(turnText, 5000);
-    } else if (s.phase === 'LOADING') {
-      turnText = 'Загрузка…';
-    } else if (s.roundClosed) {
-      turnText = 'Раунд закрыт — ускорение';
-    } else if (s.spawning) {
-      turnText = 'Выход из ворот…';
-    } else if (s.yourTurn) {
-      turnText = s.mustCover ? 'Покройте застрельщика!' : 'Ваш ход';
+      this.setRematchVisible(true, turnText);
     } else {
-      turnText = 'Ход соперника';
+      this.setRematchVisible(false);
+      if (s.phase === 'LOADING') {
+        turnText = 'Загрузка…';
+      } else if (s.roundClosed) {
+        turnText = 'Раунд закрыт — ускорение';
+      } else if (s.spawning) {
+        turnText = 'Выход из ворот…';
+      } else if (s.yourTurn) {
+        turnText = s.mustCover ? 'Покройте застрельщика!' : 'Ваш ход';
+      } else {
+        turnText = 'Ход соперника';
+      }
     }
     this.turnEl.textContent = turnText;
 
@@ -234,6 +246,13 @@ export class Hud {
       </div>
 
       <div class="panel overlay-banner" id="banner"></div>
+      <div class="panel rematch-panel" id="rematch-panel" hidden>
+        <div class="rematch-title" id="rematch-title">Матч окончен</div>
+        <div class="rematch-actions">
+          <button class="btn btn-primary" type="button" id="btn-rematch">Ещё раз</button>
+          <button class="btn btn-ghost" type="button" id="btn-menu">В меню</button>
+        </div>
+      </div>
     `;
 
     this.enemyName = this.root.querySelector('#enemy-name');
@@ -258,6 +277,10 @@ export class Hud {
     this.colorOrder = this.root.querySelector('#color-order');
     this.tipBox = this.root.querySelector('#tip-box');
     this.bannerEl = this.root.querySelector('#banner');
+    this.rematchPanel = this.root.querySelector('#rematch-panel');
+    this.rematchTitle = this.root.querySelector('#rematch-title');
+    this.root.querySelector('#btn-rematch')?.addEventListener('click', () => this.hooks.onRematch?.());
+    this.root.querySelector('#btn-menu')?.addEventListener('click', () => this.hooks.onMenu?.());
 
     this.drawBtn.addEventListener('click', () => this.hooks.onDraw?.());
     this.colorOrder.addEventListener('click', (e) => {

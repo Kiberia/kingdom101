@@ -27,6 +27,7 @@ export class GameApp {
   }
 
   async _join({ name, serverHttp, vsBot, setStatus }) {
+    this._lastJoin = { name, serverHttp, vsBot };
     if (this.session) this.session.stop();
     this.session = new MatchSession();
     this.session.onError = (msg, code) => {
@@ -59,7 +60,11 @@ export class GameApp {
               this.hud.showError(String(e.message || e));
             }
           },
+          onRematch: () => this._rematch(),
+          onMenu: () => this._backToMenu(),
         });
+      } else {
+        this.hud.setRematchVisible(false);
       }
       // Server opens the match (and hourglass) only after every seat signals ready.
       // «В бой!» banner fires from Hud on the first BATTLE snapshot.
@@ -80,7 +85,37 @@ export class GameApp {
       setStatus?.(
         `Ошибка: ${why}. Оставьте поле «Сервер» пустым (прокси Vite) и откройте клиент на порту 5173.`,
       );
+      this._backToMenu();
     }
+  }
+
+  _rematch() {
+    const last = this._lastJoin;
+    if (!last) {
+      this._backToMenu();
+      return;
+    }
+    this.hud?.setRematchVisible(false);
+    this.registry.reset();
+    this.scene.resetUnits();
+    this._join({
+      ...last,
+      setStatus: (t) => this.hud?.banner(t, 900),
+    });
+  }
+
+  _backToMenu() {
+    this.session?.stop();
+    this.session = null;
+    this.registry.reset();
+    this.scene.resetUnits();
+    this.hud?.setRematchVisible(false);
+    this.hud?.dispose();
+    this.hud = null;
+    this.hudRoot.innerHTML = '';
+    this.menu = buildMenu(this.menuRoot, {
+      onStart: (opts) => this._join(opts),
+    });
   }
 
   _onSnap(snap) {
