@@ -66,6 +66,7 @@ export class GameApp {
       } else {
         this.hud.setRematchVisible(false);
       }
+      this.hud.setPlayerNames(namesFromAssign(assign, name, this.session.playerId));
       // Server opens the match (and hourglass) only after every seat signals ready.
       // «В бой!» banner fires from Hud on the first BATTLE snapshot.
       try {
@@ -155,4 +156,22 @@ export class GameApp {
     this.hud?.dispose();
     this.scene.dispose();
   }
+}
+
+/**
+ * @param {Record<string, unknown>} assign
+ * @param {string} fallbackSelf
+ * @param {string} playerId
+ */
+function namesFromAssign(assign, fallbackSelf, playerId) {
+  const players = Array.isArray(assign?.players) ? assign.players : [];
+  const self =
+    players.find((p) => String(p?.playerId || '') === String(playerId || '')) ||
+    players.find((p) => Number(p?.playerNumber) === 1) ||
+    players[0];
+  const foe = players.find((p) => p && p !== self) || players[1];
+  return {
+    selfName: String(self?.name || fallbackSelf || 'Вы'),
+    enemyName: String(foe?.name || 'Враг'),
+  };
 }

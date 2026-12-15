@@ -60,6 +60,8 @@ export class Hud {
     this._deadline = 0;
     this._yours = false;
     this._lastTurn = null;
+    this._selfName = 'ВЫ';
+    this._enemyName = 'ВРАГ';
     this._build();
     this._raf = null;
     this._tick = () => {
@@ -95,6 +97,14 @@ export class Hud {
     }
   }
 
+  /** @param {{ selfName?: string, enemyName?: string }} names */
+  setPlayerNames(names = {}) {
+    if (names.selfName) this._selfName = String(names.selfName);
+    if (names.enemyName) this._enemyName = String(names.enemyName);
+    if (this.playerName) this.playerName.textContent = this._selfName;
+    if (this.enemyName) this.enemyName.textContent = this._enemyName;
+  }
+
   applySnapshot(s) {
     this.snap = s;
     if (!s) return;
@@ -106,8 +116,8 @@ export class Hud {
     const armySelf = (s.units || []).filter((u) => u.player === you).length;
     const armyEnemy = (s.units || []).filter((u) => u.player !== you).length;
 
-    this.playerName.textContent = 'ВЫ';
-    this.enemyName.textContent = 'ВРАГ';
+    this.playerName.textContent = this._selfName;
+    this.enemyName.textContent = this._enemyName;
     this.playerArmy.textContent = `Армия: ${armySelf}`;
     this.enemyArmy.textContent = `Армия: ${armyEnemy}`;
     this.playerWall.textContent = `Стена: ${fmtDmg(dSelf)} / ${lose}`;
@@ -446,21 +456,41 @@ export function buildMenu(root, { onStart }) {
   const status = root.querySelector('#menu-status');
   const nameInput = root.querySelector('#player-name-input');
   const urlInput = root.querySelector('#server-url-input');
-  const start = (vsBot) => {
+  const start = async (vsBot) => {
+    const serverHttp = resolveServerHttp(urlInput.value.trim());
+    status.textContent = 'Проверка сервера…';
+    const ok = await pingGameServer(serverHttp);
+    if (!ok) {
+      status.textContent =
+        'Сервер не отвечает. Запустите ./scripts/play.sh (или Server: ./mvnw spring-boot:run) и оставьте поле «Сервер» пустым.';
+      return;
+    }
     status.textContent = 'Подключение…';
     onStart({
       name: nameInput.value.trim() || 'Игрок',
       // Empty / loopback-on-remote → same-origin so Vite proxies /wsjs to :8080.
       // Typing http://127.0.0.1:8080 from a port-forwarded preview hits YOUR laptop, not the VM.
-      serverHttp: resolveServerHttp(urlInput.value.trim()),
+      serverHttp,
       vsBot,
       setStatus: (t) => {
         status.textContent = t;
       },
     });
   };
-  root.querySelector('#btn-bot').addEventListener('click', () => start(true));
-  root.querySelector('#btn-pvp').addEventListener('click', () => start(false));
+  root.querySelector('#btn-bot').addEventListener('click', () => {
+    void start(true);
+  });
+  root.querySelector('#btn-pvp').addEventListener('click', () => {
+    void start(false);
+  });
+  // Soft status on open — do not block the menu if the probe fails.
+  void pingGameServer(resolveServerHttp(urlInput.value.trim())).then((ok) => {
+    if (!status.textContent) {
+      status.textContent = ok
+        ? 'Сервер на связи. Можно играть.'
+        : 'Сервер молчит — сначала ./scripts/play.sh';
+    }
+  });
   return {
     hide: () => {
       root.innerHTML = '';
@@ -469,6 +499,21 @@ export function buildMenu(root, { onStart }) {
       if (status) status.textContent = t;
     },
   };
+}
+
+/** @param {string} serverHttp */
+async function pingGameServer(serverHttp) {
+  try {
+    const base = (serverHttp || defaultServer()).replace(/\/$/, '');
+    const url = base.endsWith('/wsjs') ? `${base}/info` : `${base}/wsjs/info`;
+    const ctrl = new AbortController();
+    const t = setTimeout(() => ctrl.abort(), 2500);
+    const res = await fetch(url, { signal: ctrl.signal, cache: 'no-store' });
+    clearTimeout(t);
+    return res.ok;
+  } catch {
+    return false;
+  }
 }
 
 function defaultServer() {
