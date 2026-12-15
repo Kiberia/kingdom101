@@ -366,7 +366,8 @@ public class RoomState {
             long elapsed = now - decelFromMs;
             if (elapsed < FieldRules.DECEL_MS) {
                 double t = elapsed / (double) FieldRules.DECEL_MS;
-                speed = FieldRules.SPEED * (1.0 - t);
+                // Ease toward the crawl floor — never hard-stop at 0.
+                speed = Math.max(FieldRules.THINK_SPEED, FieldRules.SPEED * (1.0 - t));
                 return;
             }
             decelFromMs = 0;

@@ -444,8 +444,8 @@ public class RoomService {
     }
 
     /**
-     * A player with no legal card passes the turn. Units are not moved here:
-     * anything already on the field keeps walking on the clock.
+     * A player with no legal card passes the turn. Pass opens a march window
+     * (same as a play handoff) so units on the field keep moving.
      * Each player is offered the turn at most once, so two stuck players do not spin.
      */
     private void resolveStuck(RoomState room) {
