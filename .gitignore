@@ -26,3 +26,8 @@ mono_crash.*.json
 .idea
 target/
 Server/.jdk/
+
+# Client2 (Vite / Node)
+Client2/node_modules/
+Client2/dist/
+*.log

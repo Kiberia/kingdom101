@@ -10,6 +10,7 @@
   "speed": 0.4,
   "fastSpeed": 1.8,
   "marchMs": 5000,
+  "decelMs": 3000,
   "cell": 0.5,
   "unitsPerPlayer": 4,
   "stepMs": 250,

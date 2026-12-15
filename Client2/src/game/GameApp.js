@@ -1,0 +1,117 @@
+import { FieldScene } from './FieldScene.js';
+import { UnitRegistry } from './UnitRegistry.js';
+import { MatchSession } from '../net/MatchSession.js';
+import { Hud, buildMenu } from '../ui/Hud.js';
+import { UnitActor } from '../voxels/UnitActor.js';
+
+export class GameApp {
+  constructor({ canvas, hudRoot, menuRoot }) {
+    this.canvas = canvas;
+    this.hudRoot = hudRoot;
+    this.menuRoot = menuRoot;
+    this.scene = new FieldScene(canvas);
+    this.registry = new UnitRegistry();
+    this.session = null;
+    this.hud = null;
+    this.menu = null;
+    this._running = false;
+    this._loop = this._loop.bind(this);
+  }
+
+  start() {
+    this.menu = buildMenu(this.menuRoot, {
+      onStart: (opts) => this._join(opts),
+    });
+    this._running = true;
+    requestAnimationFrame(this._loop);
+  }
+
+  async _join({ name, serverHttp, vsBot, setStatus }) {
+    if (this.session) this.session.stop();
+    this.session = new MatchSession();
+    this.session.onError = (msg, code) => {
+      const text = typeof msg === 'string' ? msg : MatchSession.formatServerError(code || msg);
+      if (this.hud) this.hud.showError(code || text);
+      else setStatus?.(text);
+    };
+    this.session.onAssign = (assign) => {
+      setStatus?.('Комната найдена');
+      this.menu?.hide();
+      this.registry.reset();
+      this.scene.resetUnits();
+      this.scene.applyField(assign);
+      // Build every deck unit off-camera before the first wave (teleport on spawn).
+      setStatus?.('Сборка армии…');
+      this.scene.warmUnitPool();
+      if (!this.hud) {
+        this.hud = new Hud(this.hudRoot, {
+          onPlay: (color, rank, orderColor) => {
+            try {
+              this.session.playCard(color, rank, orderColor);
+            } catch (e) {
+              this.hud.showError(String(e.message || e));
+            }
+          },
+          onDraw: () => {
+            try {
+              this.session.drawCard();
+            } catch (e) {
+              this.hud.showError(String(e.message || e));
+            }
+          },
+        });
+      }
+      this.hud.banner('В бой!', 1200);
+    };
+    this.session.onSnapshot = (snap) => this._onSnap(snap);
+
+    try {
+      setStatus?.('Соединение…');
+      await this.session.start({ serverHttp, name, vsBot });
+      setStatus?.(vsBot ? 'Ожидание бота…' : 'В очереди…');
+    } catch (e) {
+      const why = String(e?.message || e);
+      setStatus?.(
+        `Ошибка: ${why}. Оставьте поле «Сервер» пустым (прокси Vite) и откройте клиент на порту 5173.`,
+      );
+    }
+  }
+
+  _onSnap(snap) {
+    if (snap.you) this.scene.setLocalPlayer(snap.you);
+    this.scene.applyField(snap);
+    this.registry.sync(snap.units, snap.discard, snap.notice);
+    this.scene.syncUnits(
+      snap.units,
+      snap.removed,
+      (u) => this.registry.resolve(u),
+      (rank, color, player, opts) => {
+        const withR = {
+          ...(opts || {}),
+          radius: opts?.radius ?? this.scene.visualRadius(),
+        };
+        try {
+          return new UnitActor(rank, color, player, withR);
+        } catch (err) {
+          console.error('UnitActor failed', rank, color, err);
+          return new UnitActor('8', color || 'red', player, withR);
+        }
+      },
+      { step: snap.step, speed: snap.speed },
+    );
+    this.hud?.applySnapshot(snap);
+  }
+
+  _loop() {
+    if (!this._running) return;
+    this.scene.render();
+    requestAnimationFrame(this._loop);
+  }
+
+  dispose() {
+    this._running = false;
+    this.session?.stop();
+    this.hud?.dispose();
+    this.scene.dispose();
+  }
+}

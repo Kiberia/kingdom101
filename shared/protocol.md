@@ -17,6 +17,7 @@ Matchmaking is unchanged: the client sends `/app/join` and `/app/queue/ping`. Th
   "speed": 0.4,
   "fastSpeed": 1.8,
   "marchMs": 5000,
+  "decelMs": 3000,
   "stepMs": 250,
   "gateY": [-2, 0, 2],
   "waveGapMs": 250,
@@ -72,11 +73,11 @@ Color unit traits are also tags (`colorTags` in `shared/cards.json`): `swift` (�
 
 Moves the top card of the shared deck into their hand. It does not spawn units, does not end the turn, and does not move `turnDeadlineMs`. A second draw in the same turn is `already_drew`. The snapshot field `drew` is true after that one card.
 
-The player whose turn it is has 20 seconds (`turnSeconds` in `shared/cards.json`). The snapshot carries `turnDeadlineMs`, a unix epoch millisecond. If they have not played when that moment arrives, they take the top card of the shared deck only when they have not drawn yet, and the turn passes (`notice` is `timeout`). If their hand has no legal card and they have already drawn or the shared deck is empty, the turn passes at once (`notice` is `passed`). After a play, units march for `marchMs` (5 s at `speed` 0.4) while that next seat's hourglass / bot wait runs in parallel; when the march window ends with no new play, the field freezes (`speed` 0).
+The player whose turn it is has 20 seconds (`turnSeconds` in `shared/cards.json`). The snapshot carries `turnDeadlineMs`, a unix epoch millisecond. If they have not played when that moment arrives, they take the top card of the shared deck only when they have not drawn yet, and the turn passes (`notice` is `timeout`). If their hand has no legal card and they have already drawn or the shared deck is empty, the turn passes at once (`notice` is `passed`). After a play, units march for `marchMs` (5 s at `speed` 0.4) while that next seat's hourglass / bot wait runs in parallel; when the march window ends with no new play, pace eases to 0 over `decelMs` (3 s), then the field freezes.
 
 Rejected actions come back as `{ "error": "missing_card" }` on the player's room topic. Codes: `not_your_turn`, `unknown_card`, `missing_card`, `illegal_card`, `empty_deck`, `already_drew`, `must_play`, `choose_color`, `spawning`, `round_closed`, `match_over`.
 
-After a play, gate waves may still be queued (`spawning`) — plays/draws are rejected until they finish. The march window (`marching`, `marchMs` ms at `speed` 0.4) then runs in parallel with the next seat's hourglass / bot wait (`marchUntilMs` on the snapshot); that player may act before it ends. When the window closes with no new play, the field freezes.
+After a play, gate waves may still be queued (`spawning`) — plays/draws are rejected until they finish. The march window (`marching`, `marchMs` ms at `speed` 0.4) then runs in parallel with the next seat's hourglass / bot wait (`marchUntilMs` on the snapshot); that player may act before it ends. When the window closes with no new play, pace eases over `decelMs` then freezes.
 
 ## Units
 
@@ -84,7 +85,7 @@ Player 1's people run in a straight line from `(0, ay)` to `(12, by)`. Player 2'
 
 People from one card keep their order. A unit collides as a circle of radius 0.05 on the field plane, and only with a unit of the other player. Same-side units pass through each other. Opposing contacts fight until at least one unit runs out of hits: each clash deals 1 hit, except yellow vs yellow which deals 2 hits to each (so normal yellow 2 HP vs normal yellow 2 HP both die, while a yellow ace 3 HP survives with 1 HP vs a normal yellow). Base yellow units start with 2 hits and 0.5 power; red units move at `redSpeed` (1.5); blue units follow a sine offset of `blueAmplitude` (0.25); green units that reach the enemy wall emit `turn` (no heal, no wall damage), run home, then despawn with `exit` and heal their owner by their `power` (base 1, scaled by ace/six-chain) with no wall damage. Aces spawn 1 juggernaut (2 hits, or 3 for yellow; power 3). Sixes spawn 1 unit (1 hit, 1 power) and add `+0.5` power per six in the chain to the covering card's units. Damage values on the snapshot are floating-point. The client shows each unit as a pixel `Sprite3D`.
 
-A played card releases its people at that moment, then they run for `marchMs` (5000) at `0.4` per second (spawn waves may still be releasing at the start). The next seat may already be thinking or playing during that window. After it ends with no new play, the field freezes until the next play. Every `stepMs` (`250`) the server moves them by a quarter of a second of the current pace (0 when not marching). A player with no legal card passes the turn once they have taken their one card or the deck is empty (`notice` is `passed`). Nobody gets an extra step for that. A card still in the deck is drawn into the hand first, at most once per turn; it cannot be played from the deck. A unit that reaches the other player's wall is removed (`exit`) and deals color-based wall damage (1 by default, 0.5 for yellow, 0 for green). Reaching 101+ damage closes the round so remaining units finish running at `1.8`; once the field and pending waves are empty, `101+` loses the match, and both at `101+` is a draw.
+A played card releases its people at that moment, then they run for `marchMs` (5000) at `0.4` per second (spawn waves may still be releasing at the start). The next seat may already be thinking or playing during that window. After it ends with no new play, pace eases to 0 over `decelMs` (3000) until the next play. Every `stepMs` (`250`) the server moves them by a quarter of a second of the current pace (0 when not marching). A player with no legal card passes the turn once they have taken their one card or the deck is empty (`notice` is `passed`). Nobody gets an extra step for that. A card still in the deck is drawn into the hand first, at most once per turn; it cannot be played from the deck. A unit that reaches the other player's wall is removed (`exit`) and deals color-based wall damage (1 by default, 0.5 for yellow, 0 for green). Reaching 101+ damage closes the round so remaining units finish running at `1.8`; once the field and pending waves are empty, `101+` loses the match, and both at `101+` is a draw.
 
 Each message is a full snapshot for one player. `hand` is only that player's cards. `deck` is how many cards remain in the shared deck, not the cards themselves. The opponent's hand is a count.
 
@@ -121,6 +122,7 @@ Each message is a full snapshot for one player. `hand` is only that player's car
   "speed": 0.4,
   "fastSpeed": 1.8,
   "marchMs": 5000,
+  "decelMs": 3000,
   "stepMs": 250,
   "gateY": [-2, 0, 2],
   "waveGapMs": 250,

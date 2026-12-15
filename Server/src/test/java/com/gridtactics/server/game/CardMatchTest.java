@@ -1549,7 +1549,7 @@ public final class CardMatchTest {
         check(MatchFlow.isMarching(room), "march still open");
     }
 
-    /** Drain spawn waves, end the march window, and apply a pending turn handoff. */
+    /** Drain spawn waves, end the march window (incl. decelerate), and apply a pending turn handoff. */
     private static void finishMarch(RoomState room) {
         int guard = 0;
         while (MatchFlow.isSpawning(room) && guard++ < 200) {
@@ -1557,7 +1557,9 @@ public final class CardMatchTest {
         }
         long now = System.currentTimeMillis();
         room.setMarchUntilMs(0);
+        // One tick starts the decelerate ramp; a second at DECEL_MS lands on think freeze.
         MatchFlow.march(room, now);
+        MatchFlow.march(room, now + FieldRules.DECEL_MS);
     }
 
     private static RoomState room(String id) {

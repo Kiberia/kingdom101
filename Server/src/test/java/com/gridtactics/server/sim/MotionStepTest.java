@@ -362,6 +362,7 @@ public final class MotionStepTest {
         contains(json, "\"speed\": 0.4");
         contains(json, "\"fastSpeed\": 1.8");
         contains(json, "\"marchMs\": 5000");
+        contains(json, "\"decelMs\": 3000");
         contains(json, "\"cell\": 0.5");
         contains(json, "\"unitsPerPlayer\": 4");
         contains(json, "\"stepMs\": 250");
