@@ -258,7 +258,8 @@ export class Hud {
             ${COLORS.map((c) => `<button type="button" class="${c}" data-color="${c}" aria-label="${COLOR_RU[c]}" title="${COLOR_RU[c]}"></button>`).join('')}
           </div>
         </div>
-        <div class="tip-box" id="tip-box">Выберите карту — справа описание способностей.</div>
+        <div class="tip-box" id="tip-box">Наведите на карту — здесь правила способностей.
+Кнопка «Выпустить» ходит картой.</div>
       </div>
 
       <div class="panel overlay-banner" id="banner"></div>
@@ -359,24 +360,39 @@ export class Hud {
         const tags = rankTags(card.rank, card.color)
           .map((t) => tagName(t))
           .join(' · ');
+        // Mirror Client/match.gd: checkbox mark + «Выпустить» button + row click.
         row.innerHTML = `
           <div class="swatch color-${card.color}" aria-hidden="true"></div>
+          <div class="mark" aria-hidden="true"></div>
           <div class="thumb color-${card.color}">${RANK_EMOJI[card.rank] || '♟'}</div>
           <div class="info">
             <div class="title">${RANK_RU[card.rank]}</div>
             <div class="tags">×${card.units ?? rankUnits(card.rank)}${tags ? ' · ' + tags : ''}</div>
           </div>
+          <button class="btn play-btn" type="button" disabled>Выпустить</button>
         `;
+        const playBtn = row.querySelector('.play-btn');
         row.addEventListener('mouseenter', () => {
           this.tipBox.textContent = tipForCard(card);
         });
-        row.addEventListener('click', () => {
+        row.addEventListener('click', (e) => {
+          if (e.target.closest('.play-btn')) return;
           this.selected = idx;
           this.tipBox.textContent = tipForCard(card);
           [...this.handList.children].forEach((c, i) =>
             c.classList.toggle('selected', i === idx),
           );
-          if (row.classList.contains('ok')) this._tryPlay(card);
+          // Godot: clicking the row plays when the button is enabled.
+          if (playBtn && !playBtn.disabled) this._tryPlay(card);
+        });
+        playBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          this.selected = idx;
+          this.tipBox.textContent = tipForCard(card);
+          [...this.handList.children].forEach((c, i) =>
+            c.classList.toggle('selected', i === idx),
+          );
+          this._tryPlay(card);
         });
         this.handList.appendChild(row);
       });
@@ -387,12 +403,15 @@ export class Hud {
       if (!row) return;
       const legal = isLegalPlayInSnapshot(s, card.color, card.rank);
       const playable = canAct && legal;
+      const playBtn = row.querySelector('.play-btn');
       row.classList.toggle('locked', handLocked);
       row.classList.toggle('ok', playable);
       row.classList.toggle('dim', !handLocked && !playable);
       row.classList.toggle('selected', this.selected === idx);
       row.classList.toggle('passive', !playable);
       row.classList.toggle('active', playable);
+      row.classList.toggle('legal-mark', playable);
+      if (playBtn) playBtn.disabled = !playable;
     });
   }
 
