@@ -113,8 +113,9 @@ export class Hud {
     const dSelf = you === 1 ? s.damage1 : s.damage2;
     const dEnemy = you === 1 ? s.damage2 : s.damage1;
     const lose = s.losingDamage || 101;
-    const armySelf = (s.units || []).filter((u) => u.player === you).length;
-    const armyEnemy = (s.units || []).filter((u) => u.player !== you).length;
+    // Match Client/match.gd: «Армия» is hand size, not units on the field.
+    const armySelf = Array.isArray(s.hand) ? s.hand.length : 0;
+    const armyEnemy = Number(s.opponentHand) || 0;
 
     this.playerName.textContent = this._selfName;
     this.enemyName.textContent = this._enemyName;
