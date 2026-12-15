@@ -2,11 +2,11 @@ import * as THREE from 'three';
 import { buildRankModel } from './models.js';
 
 /**
- * Match Client `field_view.gd`: art width ≈ 2 * radius * UNIT_DIAMS.
- * Keep the full silhouette (shield/weapon) inside that footprint so models
- * do not dwarf the server hit disc.
+ * Presentation footprint relative to the server hit disc (radius).
+ * Godot sprites use 2.2; sparse voxel silhouettes read smaller at that size,
+ * so Client2 uses a larger art multiple while the hit disc stays true to radius.
  */
-export const UNIT_DIAMS = 2.2;
+export const UNIT_DIAMS = 5.5;
 export const MODEL_WIDTH_VOXELS = 32;
 export const MODEL_HEIGHT_VOXELS = 48;
 
