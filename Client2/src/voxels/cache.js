@@ -3,7 +3,7 @@ import { buildRankModel } from './models.js';
 const cache = new Map();
 
 /** Bump when voxel pivot/origin math changes so stale prototypes are dropped. */
-const CACHE_GEN = 6;
+const CACHE_GEN = 7;
 
 /**
  * Cached prototype mesh (do not mutate). Prefer UnitActor which builds fresh

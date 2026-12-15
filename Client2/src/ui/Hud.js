@@ -124,12 +124,23 @@ export class Hud {
 
     const notice = NOTICE_RU[s.notice] || '';
     const extra =
-      s.sixChain > 0 ? ` · цепочка ×${s.sixChain}` : s.orderedColor ? ` · заказ: ${COLOR_RU[s.orderedColor]}` : '';
+      s.sixChain > 0 ? ` · цепочка ×${s.sixChain}` : '';
     this.noticeEl.textContent = notice + extra;
+    if (s.orderedColor && !s.sixChain) {
+      this.noticeEl.innerHTML =
+        (notice ? notice + ' · заказ: ' : 'Заказ: ') +
+        `<span class="color-dot color-${s.orderedColor}"></span>`;
+    }
 
-    if (this._lastTurn !== s.yourTurn && s.yourTurn && s.phase !== 'GAMEOVER') {
+    if (
+      this._lastTurn !== s.yourTurn &&
+      s.yourTurn &&
+      s.phase === 'BATTLE' &&
+      !s.roundClosed
+    ) {
       this.centerEl.classList.add('turn-flash');
       setTimeout(() => this.centerEl.classList.remove('turn-flash'), 1100);
+      this.banner(s.mustCover ? 'Покройте застрельщика!' : 'Ваш ход!', 1600);
     }
     this._lastTurn = s.yourTurn;
 
@@ -204,7 +215,7 @@ export class Hud {
           <div class="section-title">Рука</div>
           <div class="hand-list" id="hand-list"></div>
           <div class="color-order" id="color-order">
-            ${COLORS.map((c) => `<button type="button" class="${c}" data-color="${c}">${COLOR_RU[c]}</button>`).join('')}
+            ${COLORS.map((c) => `<button type="button" class="${c}" data-color="${c}" aria-label="${COLOR_RU[c]}" title="${COLOR_RU[c]}"></button>`).join('')}
           </div>
         </div>
         <div class="tip-box" id="tip-box">Выберите карту — справа описание способностей.</div>
@@ -260,7 +271,7 @@ export class Hud {
 
   _paintOrder(s) {
     if (s.orderedColor) {
-      this.orderHint.textContent = `Заказан цвет: ${COLOR_RU[s.orderedColor]} (или трендосетер)`;
+      this.orderHint.innerHTML = `Заказан <span class="color-dot color-${s.orderedColor}"></span> (или трендосетер)`;
     } else if (s.mustCover) {
       this.orderHint.textContent = `Покройте шестёрку цветом или другой шестёркой (цепочка ${s.sixChain || 1})`;
     } else if (!s.discard) {
@@ -278,42 +289,57 @@ export class Hud {
       !!s.roundClosed ||
       !!s.spawning ||
       s.phase !== 'BATTLE';
-    const can = !handLocked && !!s.canPlay;
-    this.handList.innerHTML = '';
+    const canAct = !handLocked && !!s.canPlay;
+
+    // Stable key so we only rebuild when the hand composition changes — avoids
+    // selection / hover "jumping" every snapshot tick.
+    const key = hand.map((c) => `${c.color}:${c.rank}`).join('|');
+    const needRebuild = key !== this._handKey;
+    this._handKey = key;
+
+    if (needRebuild) {
+      this.handList.innerHTML = '';
+      hand.forEach((card, idx) => {
+        const row = document.createElement('div');
+        row.className = 'hand-row';
+        row.dataset.idx = String(idx);
+        const tags = rankTags(card.rank, card.color)
+          .map((t) => tagName(t))
+          .join(' · ');
+        row.innerHTML = `
+          <div class="swatch color-${card.color}" aria-hidden="true"></div>
+          <div class="thumb color-${card.color}">${RANK_EMOJI[card.rank] || '♟'}</div>
+          <div class="info">
+            <div class="title">${RANK_RU[card.rank]}</div>
+            <div class="tags">×${card.units ?? rankUnits(card.rank)}${tags ? ' · ' + tags : ''}</div>
+          </div>
+        `;
+        row.addEventListener('mouseenter', () => {
+          this.tipBox.textContent = tipForCard(card);
+        });
+        row.addEventListener('click', () => {
+          this.selected = idx;
+          this.tipBox.textContent = tipForCard(card);
+          [...this.handList.children].forEach((c, i) =>
+            c.classList.toggle('selected', i === idx),
+          );
+          if (row.classList.contains('ok')) this._tryPlay(card);
+        });
+        this.handList.appendChild(row);
+      });
+    }
 
     hand.forEach((card, idx) => {
+      const row = this.handList.children[idx];
+      if (!row) return;
       const legal = isLegalPlayInSnapshot(s, card.color, card.rank);
-      const row = document.createElement('div');
-      row.className = 'hand-row';
-      if (!can) row.classList.add('locked');
-      else if (legal) row.classList.add('ok');
-      else row.classList.add('dim');
-
-      const tags = rankTags(card.rank, card.color)
-        .map((t) => tagName(t))
-        .join(' · ');
-      row.innerHTML = `
-        <div class="thumb color-${card.color}">${RANK_EMOJI[card.rank] || '♟'}</div>
-        <div class="info">
-          <div class="title">${COLOR_RU[card.color]} ${RANK_RU[card.rank]}</div>
-          <div class="tags">×${card.units ?? rankUnits(card.rank)}${tags ? ' · ' + tags : ''}</div>
-        </div>
-        <button class="btn play-btn" type="button" ${!can || !legal ? 'disabled' : ''}>Ход</button>
-      `;
-
-      row.addEventListener('mouseenter', () => {
-        this.tipBox.textContent = tipForCard(card);
-      });
-      row.querySelector('.play-btn').addEventListener('click', (e) => {
-        e.stopPropagation();
-        this._tryPlay(card);
-      });
-      row.addEventListener('click', () => {
-        this.selected = idx;
-        this.tipBox.textContent = tipForCard(card);
-        [...this.handList.children].forEach((c, i) => c.classList.toggle('selected', i === idx));
-      });
-      this.handList.appendChild(row);
+      const playable = canAct && legal;
+      row.classList.toggle('locked', handLocked);
+      row.classList.toggle('ok', playable);
+      row.classList.toggle('dim', !handLocked && !playable);
+      row.classList.toggle('selected', this.selected === idx);
+      row.classList.toggle('passive', !playable);
+      row.classList.toggle('active', playable);
     });
   }
 
@@ -359,7 +385,7 @@ export function buildMenu(root, { onStart }) {
       <div class="panel menu-card">
         <div class="brand">Kingdom101</div>
         <div class="brand-sub">Воксельный двор · три ворота · до 101</div>
-        <div class="build-stamp" id="build-stamp">build wall-pool</div>
+        <div class="build-stamp" id="build-stamp">build hand-decel</div>
         <div class="menu-form">
           <label for="player-name-input">Имя полководца</label>
           <input id="player-name-input" maxlength="18" value="Danil" autocomplete="off" />

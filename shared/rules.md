@@ -22,7 +22,7 @@ Damage of **101+** is checked only after the round is fully resolved (field and 
 
 - Players act **in alternating turns**. Only the player to move may play or draw (within draw rules).
 - **Spawn lock**: after a play, gate waves may still be queued (`spawning`). Nobody may play or draw until those waves finish.
-- **Concurrent march**: the next seat's hourglass / bot wait starts as soon as spawn unlocks. Units keep running for `marchMs` (currently 5 s at `speed` 0.4) in parallel — that player may act before the countdown ends. When the march window ends and no new play has opened one, the field freezes (`think` pace 0).
+- **Concurrent march**: the next seat's hourglass / bot wait starts as soon as spawn unlocks. Units keep running for `marchMs` (currently 5 s at `speed` 0.4) in parallel — that player may act before the countdown ends. When the march window ends and no new play has opened one, pace eases linearly to `think` (0) over `decelMs` (3 s), then the field freezes.
 - **Round opener**: player 1 starts the match by automatically playing `hand[0]` (`MatchFlow.openMatch`). Later rounds are opened by the **winner of the previous round** (the player who emptied their hand on truce), who chooses any legal card (with an empty discard, any card in hand). There is no simultaneous card play.
 - Field units move during a march window (or fast resolve when the round is closed); after the window they freeze until the next play. The next seat's hourglass runs during that march.
 

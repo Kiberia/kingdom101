@@ -41,6 +41,10 @@ public class RoomState {
     private long turnStartedMs;
     /** Wall clock until which units keep running after a play (0 = not marching). */
     private long marchUntilMs;
+    /** When the last march/spawn window ended; used to ease speed down over {@link FieldRules#DECEL_MS}. */
+    private long decelFromMs;
+    /** True while the previous refresh was at march pace — detects the freeze cut. */
+    private boolean wasMarching;
     private double damage1;
     private double damage2;
     private int nextUnitSerial = 1;
@@ -311,15 +315,37 @@ public class RoomState {
 
     /**
      * March while {@code now < marchUntilMs} or gate waves are still queued;
-     * otherwise think pace ({@link FieldRules#THINK_SPEED}). Fast resolve ignores that.
+     * otherwise ease from {@link FieldRules#SPEED} down to {@link FieldRules#THINK_SPEED}
+     * over {@link FieldRules#DECEL_MS}. Fast resolve ignores that.
      */
     public void refreshPace(long now) {
         if (roundClosed || baseSpeed == FieldRules.FAST_SPEED) {
             speed = baseSpeed;
+            wasMarching = false;
+            decelFromMs = 0;
             return;
         }
         boolean marching = now < marchUntilMs || !pendingSpawns.isEmpty();
-        speed = marching ? FieldRules.SPEED : FieldRules.THINK_SPEED;
+        if (marching) {
+            speed = FieldRules.SPEED;
+            wasMarching = true;
+            decelFromMs = 0;
+            return;
+        }
+        if (wasMarching) {
+            wasMarching = false;
+            decelFromMs = now;
+        }
+        if (decelFromMs > 0) {
+            long elapsed = now - decelFromMs;
+            if (elapsed < FieldRules.DECEL_MS) {
+                double t = elapsed / (double) FieldRules.DECEL_MS;
+                speed = FieldRules.SPEED * (1.0 - t);
+                return;
+            }
+            decelFromMs = 0;
+        }
+        speed = FieldRules.THINK_SPEED;
     }
 
     public double getDamage1() {

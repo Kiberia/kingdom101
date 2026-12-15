@@ -27,6 +27,11 @@ public final class FieldRules {
      * hourglass / bot wait — that player may act before it ends (spawn waves still lock).
      */
     public static final long MARCH_MS = 5000;
+    /**
+     * After the march window (and spawn waves) end, linearly ease from {@link #SPEED}
+     * down to {@link #THINK_SPEED} over this many milliseconds — no hard freeze cut.
+     */
+    public static final long DECEL_MS = 3000;
     /** Kept in sync with {@code shared/field.json}; unused by the live sweep collider. */
     public static final double CELL = 0.5;
     /** Used by {@link CircleSpawner} motion openings only. */

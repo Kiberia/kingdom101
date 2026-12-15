@@ -378,7 +378,7 @@ export class FieldScene {
 
   _unitScale() {
     // Full silhouette ≈ 2 * visualRadius * UNIT_DIAMS (see UnitActor)
-    return (2 * this.visualRadius() * 3.5) / 32;
+    return (2 * this.visualRadius() * 2.2) / 32;
   }
 
   /** Server depth span in world metres. */

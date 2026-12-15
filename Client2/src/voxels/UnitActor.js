@@ -3,12 +3,10 @@ import { buildRankModel } from './models.js';
 
 /**
  * Match Client `field_view.gd`: art width ≈ 2 * radius * UNIT_DIAMS.
- * Use the FULL silhouette (shield/weapon), not just the torso — otherwise
- * units read ~4–5× wider than the hit disc.
+ * Keep the full silhouette (shield/weapon) inside that footprint so models
+ * do not dwarf the server hit disc.
  */
-// Client billboards use 2.2; voxel silhouettes need a bit more to stay readable
-// from the match camera while still tracking the hit disc (~3.5 diameters wide).
-export const UNIT_DIAMS = 3.5;
+export const UNIT_DIAMS = 2.2;
 export const MODEL_WIDTH_VOXELS = 32;
 export const MODEL_HEIGHT_VOXELS = 48;
 
