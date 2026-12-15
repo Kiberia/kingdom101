@@ -121,8 +121,8 @@ export class Hud {
     this.enemyName.textContent = this._enemyName;
     this.playerArmy.textContent = `Армия: ${armySelf}`;
     this.enemyArmy.textContent = `Армия: ${armyEnemy}`;
-    this.playerWall.textContent = `Стена: ${fmtDmg(dSelf)} / ${lose}`;
-    this.enemyWall.textContent = `Стена: ${fmtDmg(dEnemy)} / ${lose}`;
+    this.playerWall.textContent = `Урон стены: ${fmtDmg(dSelf)} / ${lose}`;
+    this.enemyWall.textContent = `Урон стены: ${fmtDmg(dEnemy)} / ${lose}`;
     this.playerBar.style.width = `${Math.min(100, (dSelf / lose) * 100)}%`;
     this.enemyBar.style.width = `${Math.min(100, (dEnemy / lose) * 100)}%`;
 
@@ -180,6 +180,9 @@ export class Hud {
 
     this._deadline = s.turnDeadlineMs || 0;
     this._yours = !!s.yourTurn && !s.roundClosed && s.phase === 'BATTLE';
+    this._marching = !!s.marching && s.phase === 'BATTLE';
+    this._marchUntil = Number(s.marchUntilMs) || 0;
+    this._marchMs = Number(s.marchMs) || 5000;
 
     this.deckCount.textContent = `Колода: ${s.deck ?? '—'}`;
     // Mirror Client/match.gd — do NOT gate draw on `canPlay`.
@@ -413,18 +416,31 @@ export class Hud {
 
   _paintHourglass() {
     if (!this.hourFill) return;
-    if (!this._deadline || !this._yours) {
+    // Mirror Client/match.gd: think timer when yours; else march; both when overlapping.
+    const now = Date.now();
+    const turnLeft =
+      this._deadline && this._yours ? Math.max(0, this._deadline - now) : 0;
+    const marchLeft =
+      this._marching && this._marchUntil > now
+        ? Math.max(0, this._marchUntil - now)
+        : 0;
+    if (turnLeft <= 0 && marchLeft <= 0) {
       this.hourFill.style.width = this._yours ? '100%' : '0%';
       if (this.hourSec) this.hourSec.textContent = '';
       return;
     }
-    const leftMs = this._deadline - Date.now();
     const turnSec = Math.max(1, Number(this.snap?.turnSeconds) || 20);
-    const w = Math.max(0, Math.min(1, leftMs / (turnSec * 1000)));
-    this.hourFill.style.width = `${w * 100}%`;
+    if (turnLeft > 0) {
+      this.hourFill.style.width = `${Math.min(1, turnLeft / (turnSec * 1000)) * 100}%`;
+    } else {
+      this.hourFill.style.width = `${Math.min(1, marchLeft / Math.max(this._marchMs, 1)) * 100}%`;
+    }
     if (this.hourSec) {
-      const leftSec = Math.max(0, Math.ceil(leftMs / 1000));
-      this.hourSec.textContent = leftSec > 0 ? `${leftSec} с` : '';
+      const t = Math.ceil(turnLeft / 1000);
+      const m = Math.ceil(marchLeft / 1000);
+      if (turnLeft > 0 && marchLeft > 0) this.hourSec.textContent = `${t} · ${m}`;
+      else if (turnLeft > 0) this.hourSec.textContent = `${t} с`;
+      else this.hourSec.textContent = `марш ${m} с`;
     }
   }
 }
