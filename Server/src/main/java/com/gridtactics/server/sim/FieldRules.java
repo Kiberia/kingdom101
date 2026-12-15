@@ -18,18 +18,22 @@ public final class FieldRules {
     public static final double STEP = 0.05;
     /** Pace while a played card's march window is open ({@code marchMs}). */
     public static final double SPEED = 0.4;
-    /** Pace while a player is thinking and the march window has ended — field is frozen. */
-    public static final double THINK_SPEED = 0.0;
+    /**
+     * Floor pace while a player is thinking and the march window has ended.
+     * Units never hard-stop at 0 — they keep a crawl so the field stays alive.
+     */
+    public static final double THINK_SPEED = 0.01;
     /** Pace when the round closes, or when the deck is empty and nobody can play. */
     public static final double FAST_SPEED = 1.8;
     /**
-     * How long units keep running after a play. Runs in parallel with the next seat's
-     * hourglass / bot wait — that player may act before it ends (spawn waves still lock).
+     * How long units keep running after a play, pass, or other turn handoff.
+     * Runs in parallel with the next seat's hourglass / bot wait — that player may act
+     * before it ends (spawn waves still lock).
      */
     public static final long MARCH_MS = 5000;
     /**
      * After the march window (and spawn waves) end, linearly ease from {@link #SPEED}
-     * down to {@link #THINK_SPEED} over this many milliseconds — no hard freeze cut.
+     * down to {@link #THINK_SPEED} over this many milliseconds — never below the floor.
      */
     public static final long DECEL_MS = 3000;
     /** Kept in sync with {@code shared/field.json}; unused by the live sweep collider. */

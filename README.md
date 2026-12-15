@@ -6,15 +6,33 @@ Two-player card match to 101 damage. Shared deck, alternate turns, units run the
 - Protocol: [`shared/protocol.md`](shared/protocol.md)
 - Handoff / build notes: [`handoff.md`](handoff.md)
 
+## Play (Client2 + server)
+
+One command from the repo root:
+
+```bash
+./scripts/play.sh
+```
+
+Windows:
+
+```powershell
+.\scripts\play.ps1
+```
+
+Then open `http://127.0.0.1:5173`, leave **Сервер** empty, click **Играть с ботом**.
+Vite proxies `/wsjs` to the Java server on `:8080`.
+
 ## Layout
 
 | Path | Role |
 |------|------|
+| `Client2/` | Browser Three.js client (recommended) |
 | `Client/` | Godot client |
 | `Server/` | Java server (Maven wrapper inside) |
 | `shared/` | Field, cards, protocol, rules |
 
-## Server
+## Server only
 
 ```powershell
 cd Server
@@ -31,6 +49,6 @@ java -cp "Server\target\classes;Server\target\test-classes" com.gridtactics.serv
 java -cp "Server\target\classes;Server\target\test-classes" com.gridtactics.server.game.MatchSimulator 1000
 ```
 
-## Client
+## Godot client
 
 Open `Client/` in Godot. WebSocket: `ws://127.0.0.1:8080/ws`.

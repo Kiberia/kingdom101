@@ -2,11 +2,11 @@ import * as THREE from 'three';
 import { buildRankModel } from './models.js';
 
 /**
- * Match Client `field_view.gd`: art width ≈ 2 * radius * UNIT_DIAMS.
- * Keep the full silhouette (shield/weapon) inside that footprint so models
- * do not dwarf the server hit disc.
+ * Presentation footprint relative to the server hit disc (radius).
+ * Godot sprites use 2.2; sparse voxel silhouettes read smaller at that size,
+ * so Client2 uses a larger art multiple while the hit disc stays true to radius.
  */
-export const UNIT_DIAMS = 2.2;
+export const UNIT_DIAMS = 5.5;
 export const MODEL_WIDTH_VOXELS = 32;
 export const MODEL_HEIGHT_VOXELS = 48;
 
@@ -116,41 +116,21 @@ export class UnitActor {
   }
 
   _addHitMarkers() {
-    const hex = COLOR_HEX[this.color] ?? 0xffffff;
-    const discMat = new THREE.MeshBasicMaterial({
-      color: hex,
-      transparent: true,
-      opacity: 0.7,
-      depthWrite: false,
-    });
+    // Godot field_view uses clean sprites — no persistent debug rings.
+    // Keep only a soft ground shadow; collision radius stays server-side.
     const shadowMat = new THREE.MeshBasicMaterial({
       color: 0x050508,
       transparent: true,
-      opacity: 0.45,
+      opacity: 0.32,
       depthWrite: false,
     });
-    // Unit cylinder radius 1; applyRadius sets scale = server/visual radius (true hit disc).
-    this._hitDisc = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 0.02, 28), discMat);
-    this._hitDisc.position.y = 0.012;
-    this._hitDisc.name = 'hitDisc';
-    this._hitDisc.renderOrder = 2;
-    this._shadow = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 0.012, 28), shadowMat);
+    this._shadow = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 0.012, 24), shadowMat);
     this._shadow.position.y = 0.005;
     this._shadow.name = 'hitShadow';
-    const ringMat = new THREE.MeshBasicMaterial({
-      color: 0xffffff,
-      transparent: true,
-      opacity: 0.85,
-      depthWrite: false,
-      side: THREE.DoubleSide,
-    });
-    this._hitRing = new THREE.Mesh(new THREE.RingGeometry(0.92, 1.05, 28), ringMat);
-    this._hitRing.rotation.x = -Math.PI / 2;
-    this._hitRing.position.y = 0.02;
-    this._hitRing.name = 'hitRing';
-    this._hitRing.renderOrder = 3;
-    this.root.add(this._shadow, this._hitDisc, this._hitRing);
-    this._materials.push(discMat, shadowMat, ringMat);
+    this._hitDisc = null;
+    this._hitRing = null;
+    this.root.add(this._shadow);
+    this._materials.push(shadowMat);
   }
 
   /**
@@ -164,14 +144,9 @@ export class UnitActor {
       : marchScaleForRadius(this.radius);
     this.modelRoot.scale.setScalar(scale);
 
-    if (this._hitDisc) {
-      this._hitDisc.scale.set(this.radius, 1, this.radius);
-    }
-    if (this._hitRing) {
-      this._hitRing.scale.set(this.radius, this.radius, 1);
-    }
     if (this._shadow) {
-      this._shadow.scale.set(this.radius * 1.15, 1, this.radius * 1.15);
+      // Soft contact shadow under the silhouette (not a true-scale hit disc).
+      this._shadow.scale.set(this.radius * 2.4, 1, this.radius * 2.4);
     }
   }
 

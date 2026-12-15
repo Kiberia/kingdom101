@@ -19,8 +19,9 @@
   --ok: #7dff8a;
   --shadow: rgba(0, 0, 0, 0.45);
   --radius: 14px;
-  --font-display: "Russo One", sans-serif;
-  --font-ui: "Nunito", system-ui, sans-serif;
+  /* Local stack only — no CDN fonts (offline / preview safe). */
+  --font-display: "Segoe UI Black", "Arial Black", "Helvetica Neue", Impact, sans-serif;
+  --font-ui: "Segoe UI", "Trebuchet MS", "Helvetica Neue", system-ui, sans-serif;
 }
 
 * {
@@ -333,8 +334,15 @@ body,
   margin-top: 2px;
 }
 
-.hourglass {
+.hourglass-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   margin-top: 8px;
+}
+
+.hourglass {
+  flex: 1;
   height: 10px;
   border-radius: 99px;
   background: rgba(0, 0, 0, 0.4);
@@ -349,6 +357,40 @@ body,
   transform-origin: left center;
   background: linear-gradient(90deg, #ffd56a, #ff8a3a);
   transition: width 0.2s linear;
+}
+
+.hourglass-sec {
+  min-width: 2.4rem;
+  font-size: 0.85rem;
+  font-weight: 800;
+  color: var(--gold);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.rematch-panel {
+  position: absolute;
+  left: 50%;
+  top: 42%;
+  transform: translate(-50%, -50%);
+  z-index: 20;
+  pointer-events: auto;
+  min-width: 260px;
+  padding: 18px 22px;
+  text-align: center;
+}
+
+.rematch-title {
+  font-family: var(--font-display);
+  font-size: 1.45rem;
+  color: var(--gold);
+  margin-bottom: 14px;
+}
+
+.rematch-actions {
+  display: flex;
+  gap: 10px;
+  justify-content: center;
 }
 
 .turn-flash {
@@ -478,8 +520,8 @@ body,
 
 .hand-row {
   display: grid;
-  grid-template-columns: 10px 48px 1fr;
-  gap: 8px;
+  grid-template-columns: 10px 16px 44px 1fr auto;
+  gap: 6px;
   align-items: center;
   padding: 0.45rem 0.5rem;
   border-radius: 10px;
@@ -529,15 +571,35 @@ body,
   border: 1px solid rgba(0, 0, 0, 0.35);
 }
 
+/* Godot checkbox mark — filled when the card is a legal play. */
+.hand-row .mark {
+  width: 14px;
+  height: 14px;
+  border-radius: 3px;
+  border: 2px solid rgba(200, 180, 140, 0.55);
+  background: transparent;
+  box-sizing: border-box;
+}
+
+.hand-row.legal-mark .mark {
+  border-color: #7dff8a;
+  background: #3cb84a;
+  box-shadow: inset 0 0 0 2px rgba(0, 0, 0, 0.25);
+}
+
 .hand-row .thumb {
-  width: 48px;
-  height: 48px;
+  width: 44px;
+  height: 44px;
   border-radius: 8px;
   border: 2px solid #5a3a18;
   display: grid;
   place-items: center;
-  font-size: 1.25rem;
+  font-size: 1.2rem;
   background: #1a1008;
+}
+
+.hand-row .info {
+  min-width: 0;
 }
 
 .hand-row .info .title {
@@ -550,6 +612,25 @@ body,
   font-size: 0.7rem;
   color: #c8a878;
   margin-top: 2px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hand-row .play-btn {
+  padding: 0.35rem 0.55rem;
+  font-size: 0.72rem;
+  border-width: 2px;
+  border-radius: 8px;
+  box-shadow: 0 2px 0 #5a3010;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.hand-row .play-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+  filter: grayscale(0.35);
 }
 
 .color-order {
@@ -557,10 +638,19 @@ body,
   grid-template-columns: repeat(4, 1fr);
   gap: 6px;
   margin-top: 6px;
+  align-items: center;
 }
 
 .color-order.visible {
   display: grid;
+}
+
+.color-order .order-cancel {
+  grid-column: 1 / -1;
+  padding: 0.35rem 0.6rem;
+  font-size: 0.75rem;
+  border-width: 2px;
+  box-shadow: none;
 }
 
 .color-order button {
@@ -587,12 +677,15 @@ body,
 
 .tip-box {
   font-size: 0.75rem;
-  line-height: 1.35;
+  line-height: 1.4;
   color: #d8c0a0;
   padding: 0.45rem 0.55rem;
   background: rgba(0, 0, 0, 0.25);
   border-radius: 8px;
   min-height: 3.2em;
+  white-space: pre-wrap;
+  max-height: 9.5em;
+  overflow-y: auto;
 }
 
 .overlay-banner {

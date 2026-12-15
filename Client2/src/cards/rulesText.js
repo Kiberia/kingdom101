@@ -78,5 +78,6 @@ export function tipForCard(card) {
   for (const r of rulesForCard(card.color, card.rank)) {
     lines.push(`${r.name}: ${r.tip}`);
   }
-  return lines.join(' ');
+  // Newlines — tip-box uses white-space: pre-wrap (Godot TagTip is multi-line).
+  return lines.join('\n');
 }

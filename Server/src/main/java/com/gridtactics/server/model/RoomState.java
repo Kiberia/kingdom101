@@ -14,6 +14,7 @@ public class RoomState {
     private final List<PendingSpawn> pendingSpawns = new ArrayList<>();
     private List<Removal> removed = List.of();
 
+    /** Default {@link GamePhase#BATTLE} keeps unit tests that deal without {@code RoomService}. */
     private GamePhase phase = GamePhase.BATTLE;
     private int step;
     private String winner;
@@ -22,6 +23,10 @@ public class RoomState {
     private String player2SecretKey;
     private boolean vsBot;
     private int botPlayerNumber;
+    /** Seat 1 finished client warmup ({@code /app/loadingComplete}). */
+    private boolean loadingComplete1;
+    /** Seat 2 finished client warmup ({@code /app/loadingComplete}). */
+    private boolean loadingComplete2;
 
     private final List<Card> hand1 = new ArrayList<>();
     private final List<Card> hand2 = new ArrayList<>();
@@ -100,6 +105,27 @@ public class RoomState {
 
     public void setPhase(GamePhase phase) {
         this.phase = phase;
+    }
+
+    public boolean isLoadingComplete(int player) {
+        return player == 1 ? loadingComplete1 : player == 2 && loadingComplete2;
+    }
+
+    public void markLoadingComplete(int player) {
+        if (player == 1) {
+            loadingComplete1 = true;
+        } else if (player == 2) {
+            loadingComplete2 = true;
+        }
+    }
+
+    /** Both human seats ready; the bot seat counts as ready immediately. */
+    public boolean allLoadingComplete() {
+        if (vsBot) {
+            int human = botPlayerNumber == 1 ? 2 : 1;
+            return isLoadingComplete(human);
+        }
+        return loadingComplete1 && loadingComplete2;
     }
 
     public int getStep() {
@@ -340,7 +366,8 @@ public class RoomState {
             long elapsed = now - decelFromMs;
             if (elapsed < FieldRules.DECEL_MS) {
                 double t = elapsed / (double) FieldRules.DECEL_MS;
-                speed = FieldRules.SPEED * (1.0 - t);
+                // Ease toward the crawl floor — never hard-stop at 0.
+                speed = Math.max(FieldRules.THINK_SPEED, FieldRules.SPEED * (1.0 - t));
                 return;
             }
             decelFromMs = 0;

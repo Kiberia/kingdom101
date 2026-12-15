@@ -325,6 +325,14 @@ func _on_assign(body: String) -> void:
 	_ping.stop()
 	_stomp.subscribe("/topic/room/%s/%s" % [_room_id, _stream_key])
 	_append_log("Матч найден")
+	if _stream_key == "":
+		return
+	# Server waits for every seat before dealing / opening the hourglass.
+	_stomp.send_json("/app/loadingComplete", {
+		"roomId": _room_id,
+		"playerId": _player_id,
+		"streamKey": _stream_key,
+	})
 	await get_tree().create_timer(0.2).timeout
 	if _stream_key == "":
 		return

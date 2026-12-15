@@ -9,20 +9,6 @@ import {
 } from '../cards/catalog.js';
 import { tipForCard } from '../cards/rulesText.js';
 
-const NOTICE_RU = {
-  played: 'Карта сыграна',
-  queen: 'Трендосетер заказал цвет',
-  six: 'Застрельщик — покройте!',
-  seven: 'Налётчик: добор и пропуск хода',
-  red_king: 'Инфильтратор: соперник берёт 5',
-  ace: 'Чемпион: соперник пропускает ход',
-  drew: 'Карта взята из колоды',
-  passed: 'Ход передан',
-  timeout: 'Время вышло',
-  truce: 'Перемирие!',
-  round: 'Новый раунд',
-};
-
 const ERROR_RU = {
   not_your_turn: 'Сейчас ход соперника',
   unknown_card: 'Неизвестная карта',
@@ -35,7 +21,55 @@ const ERROR_RU = {
   round_closed: 'В этом раунде ходить уже нельзя',
   match_over: 'Матч уже закончен',
   spawning: 'Подождите — юниты ещё выходят из ворот',
+  marching: 'Марш ещё идёт — подождите',
 };
+
+/** Perspective notice lines — mirror Client/match.gd `_show_status`. */
+function noticeLine(s) {
+  const notice = String(s?.notice || '');
+  const yours = !!s?.yourTurn;
+  const ordered = s?.orderedColor ? COLOR_RU[s.orderedColor] || s.orderedColor : '';
+  switch (notice) {
+    case 'loading':
+      return 'Загрузка…';
+    case 'played':
+      return 'На поле вышли юниты';
+    case 'queen':
+      return yours
+        ? `Трендосетер: соперник заказал ${ordered}`
+        : `Трендосетер: вы заказали ${ordered}`;
+    case 'six':
+      return yours
+        ? 'Застрельщик: покройте его, берите карты, пока не найдётся'
+        : 'Соперник кроет Застрельщика';
+    case 'seven':
+      return yours
+        ? 'Агитатор: вы взяли две карты'
+        : 'Агитатор: соперник берёт две карты';
+    case 'red_king':
+      return yours
+        ? 'Инфильтратор: вы взяли пять карт'
+        : 'Инфильтратор: соперник берёт пять карт';
+    case 'ace':
+      return yours
+        ? 'Диверсант: соперник пропускает ход'
+        : 'Диверсант: вы пропускаете ход';
+    case 'drew':
+      return 'Карта взята в руку';
+    case 'passed':
+      return 'Нечем ходить';
+    case 'timeout':
+      return 'Время вышло, взята карта';
+    case 'truce':
+      return 'Раунд окончен: карты бьют вполовину, юниты ускорились';
+    case 'rush':
+      return 'Юниты ускорились';
+    case 'round':
+      return 'Новый раунд';
+    default:
+      return '';
+  }
+}
 
 const RANK_EMOJI = {
   '6': '📯',
@@ -59,6 +93,8 @@ export class Hud {
     this._deadline = 0;
     this._yours = false;
     this._lastTurn = null;
+    this._selfName = 'ВЫ';
+    this._enemyName = 'ВРАГ';
     this._build();
     this._raf = null;
     this._tick = () => {
@@ -86,6 +122,22 @@ export class Hud {
     this._bannerT = setTimeout(() => this.bannerEl.classList.remove('show'), ms);
   }
 
+  setRematchVisible(visible, title) {
+    if (!this.rematchPanel) return;
+    this.rematchPanel.hidden = !visible;
+    if (visible && this.rematchTitle && title) {
+      this.rematchTitle.textContent = title;
+    }
+  }
+
+  /** @param {{ selfName?: string, enemyName?: string }} names */
+  setPlayerNames(names = {}) {
+    if (names.selfName) this._selfName = String(names.selfName);
+    if (names.enemyName) this._enemyName = String(names.enemyName);
+    if (this.playerName) this.playerName.textContent = this._selfName;
+    if (this.enemyName) this.enemyName.textContent = this._enemyName;
+  }
+
   applySnapshot(s) {
     this.snap = s;
     if (!s) return;
@@ -94,42 +146,62 @@ export class Hud {
     const dSelf = you === 1 ? s.damage1 : s.damage2;
     const dEnemy = you === 1 ? s.damage2 : s.damage1;
     const lose = s.losingDamage || 101;
-    const armySelf = (s.units || []).filter((u) => u.player === you).length;
-    const armyEnemy = (s.units || []).filter((u) => u.player !== you).length;
+    // Match Client/match.gd: «Армия» is hand size, not units on the field.
+    const armySelf = Array.isArray(s.hand) ? s.hand.length : 0;
+    const armyEnemy = Number(s.opponentHand) || 0;
 
-    this.playerName.textContent = 'ВЫ';
-    this.enemyName.textContent = 'ВРАГ';
+    this.playerName.textContent = this._selfName;
+    this.enemyName.textContent = this._enemyName;
     this.playerArmy.textContent = `Армия: ${armySelf}`;
     this.enemyArmy.textContent = `Армия: ${armyEnemy}`;
-    this.playerWall.textContent = `Стена: ${fmtDmg(dSelf)} / ${lose}`;
-    this.enemyWall.textContent = `Стена: ${fmtDmg(dEnemy)} / ${lose}`;
+    this.playerWall.textContent = `Урон стены: ${fmtDmg(dSelf)} / ${lose}`;
+    this.enemyWall.textContent = `Урон стены: ${fmtDmg(dEnemy)} / ${lose}`;
     this.playerBar.style.width = `${Math.min(100, (dSelf / lose) * 100)}%`;
     this.enemyBar.style.width = `${Math.min(100, (dEnemy / lose) * 100)}%`;
+
+    if (s.phase === 'BATTLE' && !this._wasBattle) {
+      this._wasBattle = true;
+      this.banner('В бой!', 1200);
+    }
+    if (s.phase === 'LOADING') this._wasBattle = false;
 
     let turnText = 'Ожидание…';
     if (s.phase === 'GAMEOVER') {
       const r = s.matchResult;
       turnText = r === 'WIN' ? 'Победа!' : r === 'LOSS' ? 'Поражение' : 'Ничья';
       this.banner(turnText, 5000);
-    } else if (s.roundClosed) {
-      turnText = 'Раунд закрыт — ускорение';
-    } else if (s.spawning) {
-      turnText = 'Выход из ворот…';
-    } else if (s.yourTurn) {
-      turnText = s.mustCover ? 'Покройте застрельщика!' : 'Ваш ход';
+      this.setRematchVisible(true, turnText);
     } else {
-      turnText = 'Ход соперника';
+      this.setRematchVisible(false);
+      if (s.phase === 'LOADING') {
+        turnText = 'Загрузка…';
+      } else if (s.roundClosed) {
+        turnText = 'Раунд закрыт — ускорение';
+      } else if (s.spawning) {
+        turnText = 'Выход из ворот…';
+      } else if (s.yourTurn) {
+        turnText = s.mustCover ? 'Покройте застрельщика!' : 'Ваш ход';
+      } else if (s.marching) {
+        turnText = 'Ход соперника · марш';
+      } else {
+        turnText = 'Ход соперника';
+      }
     }
     this.turnEl.textContent = turnText;
 
-    const notice = NOTICE_RU[s.notice] || '';
-    const extra =
-      s.sixChain > 0 ? ` · цепочка ×${s.sixChain}` : '';
+    let notice = noticeLine(s);
+    if (s.mustCover && s.notice !== 'six') {
+      const cover = s.yourTurn
+        ? 'Покройте Застрельщика'
+        : 'Соперник кроет Застрельщика';
+      notice = notice ? `${notice} · ${cover}` : cover;
+    }
+    const extra = s.sixChain > 0 ? ` · цепочка ×${s.sixChain}` : '';
     this.noticeEl.textContent = notice + extra;
-    if (s.orderedColor && !s.sixChain) {
+    if (s.orderedColor && !s.sixChain && s.notice !== 'queen') {
+      const base = notice ? notice + ' · заказ: ' : 'Заказ: ';
       this.noticeEl.innerHTML =
-        (notice ? notice + ' · заказ: ' : 'Заказ: ') +
-        `<span class="color-dot color-${s.orderedColor}"></span>`;
+        base + `<span class="color-dot color-${s.orderedColor}"></span>`;
     }
 
     if (
@@ -146,6 +218,9 @@ export class Hud {
 
     this._deadline = s.turnDeadlineMs || 0;
     this._yours = !!s.yourTurn && !s.roundClosed && s.phase === 'BATTLE';
+    this._marching = !!s.marching && s.phase === 'BATTLE';
+    this._marchUntil = Number(s.marchUntilMs) || 0;
+    this._marchMs = Number(s.marchMs) || 5000;
 
     this.deckCount.textContent = `Колода: ${s.deck ?? '—'}`;
     // Mirror Client/match.gd — do NOT gate draw on `canPlay`.
@@ -186,7 +261,10 @@ export class Hud {
         <div class="panel center-status" id="center-status">
           <div class="turn" id="turn-label">Подключение…</div>
           <div class="notice" id="notice-label"></div>
-          <div class="hourglass"><i id="hourglass-fill"></i></div>
+          <div class="hourglass-row">
+            <div class="hourglass"><i id="hourglass-fill"></i></div>
+            <div class="hourglass-sec" id="hourglass-sec"></div>
+          </div>
         </div>
         <div class="panel king-chip" id="player-chip">
           <div class="portrait">👑</div>
@@ -216,12 +294,21 @@ export class Hud {
           <div class="hand-list" id="hand-list"></div>
           <div class="color-order" id="color-order">
             ${COLORS.map((c) => `<button type="button" class="${c}" data-color="${c}" aria-label="${COLOR_RU[c]}" title="${COLOR_RU[c]}"></button>`).join('')}
+            <button type="button" class="btn btn-ghost order-cancel" id="order-cancel">Отмена</button>
           </div>
         </div>
-        <div class="tip-box" id="tip-box">Выберите карту — справа описание способностей.</div>
+        <div class="tip-box" id="tip-box">Наведите на карту — здесь правила способностей.
+Кнопка «Выпустить» ходит картой.</div>
       </div>
 
       <div class="panel overlay-banner" id="banner"></div>
+      <div class="panel rematch-panel" id="rematch-panel" hidden>
+        <div class="rematch-title" id="rematch-title">Матч окончен</div>
+        <div class="rematch-actions">
+          <button class="btn btn-primary" type="button" id="btn-rematch">Ещё раз</button>
+          <button class="btn btn-ghost" type="button" id="btn-menu">В меню</button>
+        </div>
+      </div>
     `;
 
     this.enemyName = this.root.querySelector('#enemy-name');
@@ -236,6 +323,8 @@ export class Hud {
     this.noticeEl = this.root.querySelector('#notice-label');
     this.centerEl = this.root.querySelector('#center-status');
     this.hourFill = this.root.querySelector('#hourglass-fill');
+    this.hourSec = this.root.querySelector('#hourglass-sec');
+    this._wasBattle = false;
     this.discardEl = this.root.querySelector('#discard-card');
     this.orderHint = this.root.querySelector('#order-hint');
     this.deckCount = this.root.querySelector('#deck-count');
@@ -244,9 +333,20 @@ export class Hud {
     this.colorOrder = this.root.querySelector('#color-order');
     this.tipBox = this.root.querySelector('#tip-box');
     this.bannerEl = this.root.querySelector('#banner');
+    this.rematchPanel = this.root.querySelector('#rematch-panel');
+    this.rematchTitle = this.root.querySelector('#rematch-title');
+    this.root.querySelector('#btn-rematch')?.addEventListener('click', () => this.hooks.onRematch?.());
+    this.root.querySelector('#btn-menu')?.addEventListener('click', () => this.hooks.onMenu?.());
 
     this.drawBtn.addEventListener('click', () => this.hooks.onDraw?.());
     this.colorOrder.addEventListener('click', (e) => {
+      if (e.target.closest('#order-cancel')) {
+        this.pendingQueen = null;
+        this.colorOrder.classList.remove('visible');
+        this.tipBox.textContent =
+          'Наведите на карту — здесь правила способностей.\nКнопка «Выпустить» ходит картой.';
+        return;
+      }
       const btn = e.target.closest('button[data-color]');
       if (!btn || !this.pendingQueen) return;
       const { color, rank } = this.pendingQueen;
@@ -306,24 +406,39 @@ export class Hud {
         const tags = rankTags(card.rank, card.color)
           .map((t) => tagName(t))
           .join(' · ');
+        // Mirror Client/match.gd: checkbox mark + «Выпустить» button + row click.
         row.innerHTML = `
           <div class="swatch color-${card.color}" aria-hidden="true"></div>
+          <div class="mark" aria-hidden="true"></div>
           <div class="thumb color-${card.color}">${RANK_EMOJI[card.rank] || '♟'}</div>
           <div class="info">
             <div class="title">${RANK_RU[card.rank]}</div>
             <div class="tags">×${card.units ?? rankUnits(card.rank)}${tags ? ' · ' + tags : ''}</div>
           </div>
+          <button class="btn play-btn" type="button" disabled>Выпустить</button>
         `;
+        const playBtn = row.querySelector('.play-btn');
         row.addEventListener('mouseenter', () => {
           this.tipBox.textContent = tipForCard(card);
         });
-        row.addEventListener('click', () => {
+        row.addEventListener('click', (e) => {
+          if (e.target.closest('.play-btn')) return;
           this.selected = idx;
           this.tipBox.textContent = tipForCard(card);
           [...this.handList.children].forEach((c, i) =>
             c.classList.toggle('selected', i === idx),
           );
-          if (row.classList.contains('ok')) this._tryPlay(card);
+          // Godot: clicking the row plays when the button is enabled.
+          if (playBtn && !playBtn.disabled) this._tryPlay(card);
+        });
+        playBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          this.selected = idx;
+          this.tipBox.textContent = tipForCard(card);
+          [...this.handList.children].forEach((c, i) =>
+            c.classList.toggle('selected', i === idx),
+          );
+          this._tryPlay(card);
         });
         this.handList.appendChild(row);
       });
@@ -334,12 +449,15 @@ export class Hud {
       if (!row) return;
       const legal = isLegalPlayInSnapshot(s, card.color, card.rank);
       const playable = canAct && legal;
+      const playBtn = row.querySelector('.play-btn');
       row.classList.toggle('locked', handLocked);
       row.classList.toggle('ok', playable);
       row.classList.toggle('dim', !handLocked && !playable);
       row.classList.toggle('selected', this.selected === idx);
       row.classList.toggle('passive', !playable);
       row.classList.toggle('active', playable);
+      row.classList.toggle('legal-mark', playable);
+      if (playBtn) playBtn.disabled = !playable;
     });
   }
 
@@ -363,14 +481,38 @@ export class Hud {
 
   _paintHourglass() {
     if (!this.hourFill) return;
-    if (!this._deadline || !this._yours) {
+    // Mirror Client/match.gd: show turnDeadline whenever set (incl. bot think),
+    // not only on your turn; march overlaps as "t · m".
+    const now = Date.now();
+    const inBattle = this.snap?.phase === 'BATTLE';
+    const turnLeft =
+      inBattle && this._deadline > 0 ? Math.max(0, this._deadline - now) : 0;
+    const marchLeft =
+      this._marching && this._marchUntil > now
+        ? Math.max(0, this._marchUntil - now)
+        : 0;
+    if (turnLeft <= 0 && marchLeft <= 0) {
       this.hourFill.style.width = this._yours ? '100%' : '0%';
+      if (this.hourSec) this.hourSec.textContent = '';
       return;
     }
-    const left = this._deadline - Date.now();
-    const sec = 20;
-    const w = Math.max(0, Math.min(1, left / (sec * 1000)));
-    this.hourFill.style.width = `${w * 100}%`;
+    const turnSec = Math.max(1, Number(this.snap?.turnSeconds) || 20);
+    if (turnLeft > 0) {
+      // Bot think uses a shorter window — scale bar to remaining deadline span.
+      const span = this._yours
+        ? turnSec * 1000
+        : Math.max(turnLeft, 1000);
+      this.hourFill.style.width = `${Math.min(1, turnLeft / span) * 100}%`;
+    } else {
+      this.hourFill.style.width = `${Math.min(1, marchLeft / Math.max(this._marchMs, 1)) * 100}%`;
+    }
+    if (this.hourSec) {
+      const t = Math.ceil(turnLeft / 1000);
+      const m = Math.ceil(marchLeft / 1000);
+      if (turnLeft > 0 && marchLeft > 0) this.hourSec.textContent = `${t} · ${m}`;
+      else if (turnLeft > 0) this.hourSec.textContent = `${t} с`;
+      else this.hourSec.textContent = `марш ${m} с`;
+    }
   }
 }
 
@@ -385,18 +527,18 @@ export function buildMenu(root, { onStart }) {
       <div class="panel menu-card">
         <div class="brand">Kingdom101</div>
         <div class="brand-sub">Воксельный двор · три ворота · до 101</div>
-        <div class="build-stamp" id="build-stamp">build sock-proxy</div>
+        <div class="build-stamp" id="build-stamp">build play-ready</div>
         <div class="menu-form">
           <label for="player-name-input">Имя полководца</label>
           <input id="player-name-input" maxlength="18" value="Danil" autocomplete="off" />
-          <label for="server-url-input">Сервер (оставьте пустым — через этот же адрес)</label>
-          <input id="server-url-input" value="" placeholder="${defaultServer()}" autocomplete="off" />
+          <label for="server-url-input">Сервер (пусто = этот же адрес, прокси Vite)</label>
+          <input id="server-url-input" value="" placeholder="пусто — рекомендуется" autocomplete="off" />
           <div class="menu-actions">
             <button class="btn btn-primary" id="btn-bot" type="button">Играть с ботом</button>
             <button class="btn btn-ghost" id="btn-pvp" type="button">В очередь PvP</button>
           </div>
         </div>
-        <div class="menu-hint">Одна колода на двоих. Ходы по очереди. Пустая рука — перемирие. Побеждает тот, чья стена устояла дольше.</div>
+        <div class="menu-hint">Запуск: <code>./scripts/play.sh</code> · сервер пустой · «Играть с ботом». Одна колода, ходы по очереди, пустая рука — перемирие.</div>
         <div class="menu-status" id="menu-status"></div>
       </div>
     </div>
@@ -404,21 +546,41 @@ export function buildMenu(root, { onStart }) {
   const status = root.querySelector('#menu-status');
   const nameInput = root.querySelector('#player-name-input');
   const urlInput = root.querySelector('#server-url-input');
-  const start = (vsBot) => {
+  const start = async (vsBot) => {
+    const serverHttp = resolveServerHttp(urlInput.value.trim());
+    status.textContent = 'Проверка сервера…';
+    const ok = await pingGameServer(serverHttp);
+    if (!ok) {
+      status.textContent =
+        'Сервер не отвечает. Запустите ./scripts/play.sh (или Server: ./mvnw spring-boot:run) и оставьте поле «Сервер» пустым.';
+      return;
+    }
     status.textContent = 'Подключение…';
     onStart({
       name: nameInput.value.trim() || 'Игрок',
       // Empty / loopback-on-remote → same-origin so Vite proxies /wsjs to :8080.
       // Typing http://127.0.0.1:8080 from a port-forwarded preview hits YOUR laptop, not the VM.
-      serverHttp: resolveServerHttp(urlInput.value.trim()),
+      serverHttp,
       vsBot,
       setStatus: (t) => {
         status.textContent = t;
       },
     });
   };
-  root.querySelector('#btn-bot').addEventListener('click', () => start(true));
-  root.querySelector('#btn-pvp').addEventListener('click', () => start(false));
+  root.querySelector('#btn-bot').addEventListener('click', () => {
+    void start(true);
+  });
+  root.querySelector('#btn-pvp').addEventListener('click', () => {
+    void start(false);
+  });
+  // Soft status on open — do not block the menu if the probe fails.
+  void pingGameServer(resolveServerHttp(urlInput.value.trim())).then((ok) => {
+    if (!status.textContent) {
+      status.textContent = ok
+        ? 'Сервер на связи. Можно играть.'
+        : 'Сервер молчит — сначала ./scripts/play.sh';
+    }
+  });
   return {
     hide: () => {
       root.innerHTML = '';
@@ -427,6 +589,21 @@ export function buildMenu(root, { onStart }) {
       if (status) status.textContent = t;
     },
   };
+}
+
+/** @param {string} serverHttp */
+async function pingGameServer(serverHttp) {
+  try {
+    const base = (serverHttp || defaultServer()).replace(/\/$/, '');
+    const url = base.endsWith('/wsjs') ? `${base}/info` : `${base}/wsjs/info`;
+    const ctrl = new AbortController();
+    const t = setTimeout(() => ctrl.abort(), 2500);
+    const res = await fetch(url, { signal: ctrl.signal, cache: 'no-store' });
+    clearTimeout(t);
+    return res.ok;
+  } catch {
+    return false;
+  }
 }
 
 function defaultServer() {

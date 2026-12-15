@@ -30,6 +30,7 @@ public final class CardMatchTest {
         wrongColorIsRejected();
         drawMovesTopCard();
         passLeavesUnitsWhereTheyAre();
+        passOpensMarchWindow();
         marchMovesBothSides();
         arrivalDealsOneDamage();
         yellowExitDealsHalfDamage();
@@ -52,7 +53,7 @@ public final class CardMatchTest {
         closedRoundWaitsForUnitsThenKeepsDamage();
         closedRoundWaitsForPendingGateWaves();
         sixAsLastCardReshufflesDiscardBeforeTruce();
-        playMarchesThenThinkFreezesField();
+        playMarchesThenThinkCrawls();
         timeoutDrawsAndPasses();
         timeoutWithEmptyDeckJustPasses();
         botPlaysFirstLegalCard();
@@ -406,6 +407,7 @@ public final class CardMatchTest {
     }
 
     private static void passLeavesUnitsWhereTheyAre() {
+        // pass() itself does not step the field — it opens a march window for the next ticks.
         RoomState room = room("step");
         room.getUnits().add(Circle.between("a", 1, 0, 0, 5, 0));
         room.getUnits().add(Circle.between("b", 2, 5, 1, 0, 1));
@@ -414,6 +416,7 @@ public final class CardMatchTest {
         near(room.getUnits().get(0).getX(), 0, 1e-9);
         near(room.getUnits().get(1).getX(), 5, 1e-9);
         check(room.getTurn() == 2, "turn after pass");
+        check(MatchFlow.isMarching(room), "pass opens march window");
     }
 
     private static void marchMovesBothSides() {
@@ -816,7 +819,7 @@ public final class CardMatchTest {
         check(!room.isRoundClosed(), "round stays open");
     }
 
-    private static void playMarchesThenThinkFreezesField() {
+    private static void playMarchesThenThinkCrawls() {
         RoomState room = room("pace");
         room.hand(1).add(CardCatalog.card("yellow", "7"));
         room.hand(1).add(CardCatalog.card("blue", "6"));
@@ -839,8 +842,9 @@ public final class CardMatchTest {
         room.beginTurn(thinkAt);
         double before = room.getUnits().get(0).getX();
         MatchFlow.march(room, thinkAt);
-        near(room.getUnits().get(0).getX(), before, 1e-9);
-        check(Math.abs(room.getSpeed() - FieldRules.THINK_SPEED) < 1e-9, "think freezes field");
+        check(Math.abs(room.getSpeed() - FieldRules.THINK_SPEED) < 1e-9, "think crawl speed");
+        // Floor pace still advances — never a hard freeze at 0.
+        check(room.getUnits().get(0).getX() > before, "think crawl advances");
     }
 
     private static void timeoutDrawsAndPasses() {
@@ -857,6 +861,23 @@ public final class CardMatchTest {
         check(room.getUnits().size() == 1, "no spawn");
         near(room.getUnits().get(0).getX(), 1, 1e-9);
         check(MatchFlow.TIMEOUT.equals(room.getNotice()), "notice");
+        check(MatchFlow.isMarching(room), "timeout handoff opens march");
+    }
+
+    /** Pass / skip also opens a march window so field units keep moving. */
+    private static void passOpensMarchWindow() {
+        RoomState room = room("pass-march");
+        room.hand(1).add(CardCatalog.card("yellow", "8"));
+        room.hand(2).add(CardCatalog.card("red", "9"));
+        room.getUnits().add(Circle.between("u1", 1, 1, 0, 6, 0));
+        room.setTurn(1);
+        MatchFlow.pass(room);
+        check(room.getTurn() == 2, "pass hands seat");
+        check(MatchFlow.PASSED.equals(room.getNotice()), "passed notice");
+        check(MatchFlow.isMarching(room), "pass opens march");
+        double before = room.getUnits().get(0).getX();
+        MatchFlow.march(room);
+        check(room.getUnits().get(0).getX() > before, "units advance after pass");
     }
 
     private static void timeoutWithEmptyDeckJustPasses() {

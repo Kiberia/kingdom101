@@ -80,8 +80,10 @@ public class RoomMessage {
         message.opponentDeck = room.getDeck().size();
         message.discard = room.topDiscard();
         message.orderedColor = room.getOrderedColor();
-        message.notice = room.getNotice();
-        message.turnDeadlineMs = room.getTurnDeadlineMs();
+        message.notice = room.getPhase() == GamePhase.LOADING ? "loading" : room.getNotice();
+        // No hourglass until both seats finish loading and battle opens.
+        message.turnDeadlineMs =
+                room.getPhase() == GamePhase.LOADING ? 0L : room.getTurnDeadlineMs();
         message.turnSeconds = CardCatalog.TURN_SECONDS;
         message.drew = room.isDrewThisTurn();
         message.mustCover = room.isMustCover();
