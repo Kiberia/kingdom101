@@ -148,6 +148,8 @@ export class Hud {
         turnText = 'Выход из ворот…';
       } else if (s.yourTurn) {
         turnText = s.mustCover ? 'Покройте застрельщика!' : 'Ваш ход';
+      } else if (s.marching) {
+        turnText = 'Ход соперника · марш';
       } else {
         turnText = 'Ход соперника';
       }
