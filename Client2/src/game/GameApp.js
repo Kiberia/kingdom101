@@ -61,7 +61,13 @@ export class GameApp {
           },
         });
       }
-      this.hud.banner('В бой!', 1200);
+      this.hud.banner('Загрузка…', 1600);
+      // Server opens the match (and hourglass) only after every seat signals ready.
+      try {
+        this.session.loadingComplete();
+      } catch (e) {
+        this.hud.showError(String(e.message || e));
+      }
     };
     this.session.onSnapshot = (snap) => this._onSnap(snap);
 

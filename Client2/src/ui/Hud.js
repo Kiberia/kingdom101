@@ -10,6 +10,7 @@ import {
 import { tipForCard } from '../cards/rulesText.js';
 
 const NOTICE_RU = {
+  loading: 'Загрузка…',
   played: 'Карта сыграна',
   queen: 'Трендосетер заказал цвет',
   six: 'Застрельщик — покройте!',
@@ -111,6 +112,8 @@ export class Hud {
       const r = s.matchResult;
       turnText = r === 'WIN' ? 'Победа!' : r === 'LOSS' ? 'Поражение' : 'Ничья';
       this.banner(turnText, 5000);
+    } else if (s.phase === 'LOADING') {
+      turnText = 'Загрузка…';
     } else if (s.roundClosed) {
       turnText = 'Раунд закрыт — ускорение';
     } else if (s.spawning) {

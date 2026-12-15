@@ -13,7 +13,7 @@ Read both before changing battle flow, hands, turns, truce, rebellion, or match 
 ## Do not confuse
 
 - Players act **in alternating turns**. Never model simultaneous card play or “both emptied hands at once”.
-- Match opens with player 1 auto-playing `hand[0]` (`MatchFlow.openMatch`). Later rounds: winner of the previous round opens (truce emptier) by choosing a card.
+- After assign the room is `LOADING` until every seat sends `/app/loadingComplete` (bot seat auto-ready); only then deal / `openMatch` / field tick / hourglass start. Match opens with player 1 auto-playing `hand[0]` (`MatchFlow.openMatch`). Later rounds: winner of the previous round opens (truce emptier) by choosing a card.
 - When the shared deck runs out during an open round, the discard pile beneath the top card (all cards except players' hands and the top discard) is shuffled back into the shared deck. No `rush` redeal on empty deck.
 - After a play, if that hand is 0 → **truce** immediately (even if the shared deck still has cards); opponent’s leftover hand → **rebellion**; then fast field resolve.
 - A **match** ends on 101+ damage only after the round's field and pending gate waves finish resolving (hitting 101+ in an open round closes the round immediately at fast speed; once clear, both ≥101 → draw, one ≥101 → other wins, neither → next round).

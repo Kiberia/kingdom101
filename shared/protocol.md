@@ -28,7 +28,13 @@ Matchmaking is unchanged: the client sends `/app/join` and `/app/queue/ping`. Th
 
 The client builds the field from these numbers. It does not keep its own copy of the width or the paces. Presentation is a top-down field: red is faster, green heals, yellow is shielded, blue weaves. Server collision stays a circle of `radius` on the 2D plane. Assign and snapshots also carry `gateY` and `waveGapMs`.
 
-Sockets: SockJS stays on `/wsjs`. Godot connects to the raw WebSocket `/ws` and speaks STOMP. After subscribing to `/topic/room/{roomId}/{streamKey}`, the client sends `/app/sync` so a snapshot that raced the subscription is sent again.
+Sockets: SockJS stays on `/wsjs`. Godot connects to the raw WebSocket `/ws` and speaks STOMP. After room-assign, the room stays in phase `LOADING` with `turnDeadlineMs` 0 until every seat sends `/app/loadingComplete` (the bot seat is marked ready immediately). Only then does the server deal, run `openMatch`, start the field tick, and open the hourglass / bot wait. After subscribing to `/topic/room/{roomId}/{streamKey}`, the client sends `/app/loadingComplete` once warmup is done, then `/app/sync` so a snapshot that raced the subscription is sent again.
+
+`/app/loadingComplete`
+
+```json
+{ "roomId": "room_ab12cd34", "playerId": "p", "streamKey": "secret" }
+```
 
 ## Cards
 

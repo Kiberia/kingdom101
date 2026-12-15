@@ -7,7 +7,7 @@ import org.springframework.stereotype.Controller;
 
 /**
  * Card actions for a match that is already assigned.
- * Client sends /app/play, /app/draw, and /app/sync.
+ * Client sends /app/loadingComplete, /app/play, /app/draw, and /app/sync.
  */
 @Controller
 public class MatchController {
@@ -16,6 +16,14 @@ public class MatchController {
 
     public MatchController(RoomService roomService) {
         this.roomService = roomService;
+    }
+
+    @MessageMapping("/loadingComplete")
+    public void loadingComplete(Map<String, Object> payload) {
+        roomService.loadingComplete(
+                text(payload, "roomId"),
+                text(payload, "playerId"),
+                text(payload, "streamKey"));
     }
 
     @MessageMapping("/play")
