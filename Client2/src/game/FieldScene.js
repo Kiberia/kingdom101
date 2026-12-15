@@ -60,6 +60,9 @@ export class FieldScene {
     this._clouds = [];
     /** Rising wall-damage / medic-heal / truce floats (Godot Label3D parity). */
     this._floats = [];
+    /** Short-lived gate spawn flashes (Godot `_pulse_gate`). */
+    this._gatePulses = [];
+    this._gatePulseGen = new Map();
     this._decorSpin = [];
     /** @type {UnitActor[]} */
     this._balconyKings = [];
@@ -199,6 +202,8 @@ export class FieldScene {
     }
     this._clouds = [];
     this._clearFloats();
+    this._clearGatePulses();
+    this._gatePulseGen.clear();
   }
 
   _tickSec() {
@@ -308,6 +313,8 @@ export class FieldScene {
     }
 
     // Spawn new tracks / actors — teleport from pre-warmed pool (no mid-wave builds).
+    // One short pulse per gate that released a unit this snapshot (Godot field_view).
+    const pulsedGates = new Set();
     for (const [id, u] of alive) {
       const metaU = resolve(u);
       const vizKey = `${metaU.rank}:${metaU.escort ? 'e' : 'c'}:${metaU.color}`;
@@ -317,7 +324,8 @@ export class FieldScene {
         this._actors.delete(id);
         actor = null;
       }
-      if (!this._tracks.has(id)) {
+      const isNew = !this._tracks.has(id);
+      if (isNew) {
         this._tracks.set(id, {
           samples: [{ t: sampleT, x: +u.x, y: +u.y }],
           dying: false,
@@ -330,6 +338,11 @@ export class FieldScene {
           lastWx: null,
           lastWz: null,
         });
+        const gateKey = this._gateKey(this._homeX(u.player === 2 ? 2 : 1), this._nearestGateY(+u.y));
+        if (!pulsedGates.has(gateKey)) {
+          pulsedGates.add(gateKey);
+          this._pulseGate(u.player === 2 ? 2 : 1, +u.y);
+        }
       }
       if (!actor) {
         const unitR = this.visualRadius(u.radius != null ? +u.radius : this.radius);
@@ -384,6 +397,7 @@ export class FieldScene {
     this._tickRemoving(dt);
     this._tickClouds(dt);
     this._tickFloats(dt);
+    this._tickGatePulses(dt);
     this._tickDecor(dt);
     for (const k of this._balconyKings) k.update(dt);
     this.renderer.render(this.scene, this.camera);
@@ -505,6 +519,78 @@ export class FieldScene {
       f.sprite.material.dispose();
     }
     this._floats = [];
+  }
+
+  _nearestGateY(y) {
+    const gates = this.gateY?.length ? this.gateY : [-2, 0, 2];
+    let best = gates[0];
+    let bestD = Math.abs(y - best);
+    for (const gy of gates) {
+      const d = Math.abs(y - gy);
+      if (d < bestD) {
+        bestD = d;
+        best = gy;
+      }
+    }
+    return best;
+  }
+
+  _gateKey(gateX, gateY) {
+    return `${Number(gateX).toFixed(3)}:${Number(gateY).toFixed(3)}`;
+  }
+
+  /**
+   * Short flash at the releasing gate (Godot `_pulse_gate`).
+   * @param {number} player
+   * @param {number} y server lane
+   */
+  _pulseGate(player, y) {
+    const seat = player === 2 ? 2 : 1;
+    const gateX = this._homeX(seat);
+    const gateY = this._nearestGateY(y);
+    const key = this._gateKey(gateX, gateY);
+    this._gatePulseGen.set(key, (this._gatePulseGen.get(key) || 0) + 1);
+    const ours = seat === this.localPlayer;
+    const color = ours ? 0xf0d090 : 0xa0a8c0;
+    const mat = new THREE.MeshBasicMaterial({
+      color,
+      transparent: true,
+      opacity: 0.9,
+      depthWrite: false,
+    });
+    const mesh = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.24, 0.08, 20), mat);
+    const world = this._worldPos(gateX, gateY);
+    mesh.position.set(world.x, 0.06, world.z);
+    mesh.scale.set(1, 1, 1);
+    this.fxRoot.add(mesh);
+    this._gatePulses.push({ mesh, t: 0, life: 0.34, key });
+  }
+
+  _tickGatePulses(dt) {
+    for (let i = this._gatePulses.length - 1; i >= 0; i--) {
+      const p = this._gatePulses[i];
+      p.t += dt;
+      const k = Math.min(1, p.t / p.life);
+      // Pop out quickly, then fade (Godot: scale 1.7 over 0.12s, alpha→0 over 0.34s).
+      const grow = k < 0.35 ? 1 + (k / 0.35) * 0.7 : 1.7;
+      p.mesh.scale.set(grow, 1 + k * 1.2, grow);
+      p.mesh.material.opacity = 0.9 * (1 - k);
+      if (k >= 1) {
+        this.fxRoot.remove(p.mesh);
+        p.mesh.geometry.dispose();
+        p.mesh.material.dispose();
+        this._gatePulses.splice(i, 1);
+      }
+    }
+  }
+
+  _clearGatePulses() {
+    for (const p of this._gatePulses) {
+      this.fxRoot.remove(p.mesh);
+      p.mesh.geometry.dispose();
+      p.mesh.material.dispose();
+    }
+    this._gatePulses = [];
   }
 
   _tickPlayback(dt) {
