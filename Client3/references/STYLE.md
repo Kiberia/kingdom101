@@ -33,25 +33,45 @@ Token fills match the Godot field colors. The ring and the banner say which army
 
 ## Units
 
-The peasant rank is the round-bellied pitchfork figure in `peasant.jpg`. Other ranks use the same body: a circle belly, cap, gloves, and boots, with a sword, shield, axe, or bow in the card color. There is no team disc and no gold rim. The sprite is anchored on the belly, and it flips toward `destX`.
+Units are **bind-pose** sprites (T-pose-like), not action poses. One base picture per rank lives in `public/units/rank-*.jpg` with a **red** belly; the client recolors that belly to the card color. There is no team disc and no gold rim. The sprite is anchored on the belly center, and the whole token flips toward `destX` for now.
 
-| Color | Line picture |
-|-------|----------------|
-| Yellow | Round belly, shield and spear |
-| Green | Round belly, bow |
-| Blue | Round belly, horned cap, axe |
-| Red | Round belly, sword |
+### Bind pose (required)
 
-- `peasant` — pitchfork, the reference picture
-- `line`, `commander`, and `juggernaut` — the weapon picture, the same belly size
+Draw every rank in the same neutral rest pose so limbs can be cut out and animated later:
 
-The belly is a full circle, lifted clear of the grass. Head, hands, weapon, and boots stay on the leading side, toward `destX`.
+- Face slightly right (¾). Same light from the upper left.
+- **Gloves** float at mid-belly height, one on the left of the sphere and one on the right — arms of a T. Open palms or loose fists. Do not stack both gloves on the leading side.
+- **Boots** sit parallel under the sphere, both pointing right, with a clear gap under the belly. No stride, no plant-and-push.
+- **Weapon / prop** rests neutrally: held down beside one glove, strapped across the belt, or upright at the hip. No swing, thrust, or flourish.
+- Keep head, gloves, boots, and prop **visually separable** from the belly (dark outline, little overlap) so a later pass can split layers.
+- Magenta key `#FF00FF`. Pixel shading with volume on the sphere.
 
-Motion lerps in a straight line across one server tick (`stepMs`). A repeated `step` only corrects the target. A removal is walked to its point, then erased.
+### Rank identities
+
+| Rank | Role cue | Neutral prop |
+|------|----------|--------------|
+| `6` | vanguard / herald | trumpet or horn at the hip |
+| `7` | raider / saboteur | short dagger at the hip |
+| `8` | footman | spear upright beside the body |
+| `9` | legion | rectangular shield at one side |
+| `10` | peasant | pitchfork upright beside the body |
+| `jack` | blink knight | sword point-down at the hip |
+| `queen` | saint / queen | scepter upright beside the body |
+| `king` | marshal / bannerman | banner pole upright beside the body |
+| `ace` | juggernaut | axe head resting by the hip |
+
+Shared body language from `style-peasant.png` / `peasant.jpg`: round cloth belly, cap or rank hat, white gloves, brown boots. Peasant belly may read as burlap in the reference; shipped rank bases stay red so recolor works.
+
+Motion still lerps in a straight line across one server tick (`stepMs`). A repeated `step` only corrects the target. A removal is walked to its point, then erased.
 
 ## What not to drift
 
 - Do not put the camera behind a castle. This client is the reference's left-versus-right court.
 - Do not recolor a whole army to one team color. Card color stays on the face.
 - The unit body is the circular pixel picture. Do not replace it with a capsule, a flat icon, or a stretched ellipse.
+- Do not ship action poses. Bind pose only until limbs are split for animation.
 - Do not invent motion. Lerp toward the latest snapshot across one tick, and walk a removal to its point before erasing it.
+
+## Next (animation)
+
+Bind-pose masters also sit in `references/bind-poses/`. A later pass should cut each rank into layers (belly, head, gloveL, gloveR, bootL, bootR, prop) and drive walk / attack from those parts instead of flipping a single sprite.

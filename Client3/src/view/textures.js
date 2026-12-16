@@ -359,6 +359,7 @@ function stampRing(g, cx, cy, r, thick) {
 
 const unitMats = new Map();
 
+// Bind-pose (T-pose-like) masters — see references/STYLE.md. Belly stays red for recolor.
 const RANK_FILE = {
     '6': 'rank-6.jpg',
     '7': 'rank-7.jpg',
