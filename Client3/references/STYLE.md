@@ -41,26 +41,26 @@ Draw every rank in the same neutral rest pose so limbs can be cut out and animat
 
 - Face slightly right (¾). Same light from the upper left.
 - **Gloves** float at mid-belly height, one on the left of the sphere and one on the right — arms of a T. Open palms or loose fists. Do not stack both gloves on the leading side. Leave a clear empty gap between each glove and the belly (same cutout language as boots).
-- **Boots** match the gloves: two separate floating boots under the sphere in a **wide stance** (nearly as wide as the glove span), left and right with empty magenta between them, both pointing right, and a clear empty gap under the belly — never tucked into or fused with the sphere. No stride, no plant-and-push.
+- **Boots** match the gloves as floating limbs: wide stance under the sphere, empty magenta between them and under the belly. Boot **design** follows the rank table (work / stealth / soldier / caligae / sabaton / royal / officer / war) — never the same brown work boot on every rank. No stride.
 - **Weapon / prop** rests neutrally: held down beside one glove, strapped across the belt, or upright at the hip. No swing, thrust, or flourish.
 - Keep head, gloves, boots, and prop **visually separable** from the belly (dark outline, little overlap) so a later pass can split layers.
 - Magenta key `#FF00FF`. Pixel shading with volume on the sphere.
 
 ### Rank identities
 
-| Rank | Role cue | Neutral prop | Clothes (match rank value) |
-|------|----------|--------------|----------------------------|
-| `10` | peasant | pitchfork at the hip | cheapest: coarse rough cloth, rope belt, no gold |
-| `6` | vanguard / herald | trumpet at the hip | simple dyed cloth, plain leather belt |
-| `7` | raider / saboteur | dagger at the hip | dark leather wrap, thin strap belt, no ornaments |
-| `8` | footman | spear upright | quilted gambeson padding, plain buckle |
-| `9` | legion | scutum at one side | heavier padded cloth, studded belt, small metal trim |
-| `jack` | blink knight | sword point-down | fine padded armor cloth, metal belt plate |
-| `queen` | saint / queen | scepter upright | rich velvet/silk sheen, gold cord belt, subtle embroidery |
-| `king` | marshal / bannerman | banner pole upright | officer cloth with gold braid / sash, polished buckle |
-| `ace` | juggernaut | axe at the hip | thick hide / armored plates on the sphere, heavy studded belt |
+| Rank | Role cue | Neutral prop | Clothes | Boots (must differ by rank) |
+|------|----------|--------------|---------|------------------------------|
+| `10` | peasant | pitchfork at the hip | coarse rough cloth, rope belt | rough laced work boots, muddy/scuffed |
+| `6` | vanguard / herald | trumpet at the hip | simple dyed cloth, plain belt | plain soft leather ankle boots |
+| `7` | raider / saboteur | dagger at the hip | dark leather wrap | soft dark wrap shoes / quiet slippers |
+| `8` | footman | spear upright | quilted gambeson | tall soldier boots with shin strap |
+| `9` | legion | scutum at one side | heavier padding, studs | Roman caligae — strapped sandal-boots |
+| `jack` | blink knight | sword point-down | fine armored padding | metal sabatons / plated toe boots |
+| `queen` | saint / queen | scepter upright | velvet/silk + gold cord | fine soft royal shoes, gold buckle |
+| `king` | marshal / bannerman | banner + gold braid | officer cloth + sash | polished tall black officer boots |
+| `ace` | juggernaut | axe at the hip | plated hide armor | heavy fur-lined war boots with iron toe |
 
-Shared body language: round belly, rank hat, white gloves, brown boots. Clothes quality must **read the rank's worth** — peasant cheapest, ace / royals richest. **No square cloth patches.** Belly fill stays mostly red so recolor works; gold / metal / leather accents can sit on top. `style-peasant.png` is shape reference only.
+Shared body language: round belly, rank hat, white gloves. Clothes **and boots** must read the rank — do **not** reuse the same brown work boots on every unit. **No square cloth patches.** Belly fill stays mostly red so recolor works. `style-peasant.png` is shape reference only.
 
 Motion still lerps in a straight line across one server tick (`stepMs`). A repeated `step` only corrects the target. A removal is walked to its point, then erased.
 
