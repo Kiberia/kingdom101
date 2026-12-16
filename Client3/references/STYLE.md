@@ -50,17 +50,17 @@ Draw every rank in the same neutral rest pose so limbs can be cut out and animat
 
 | Rank | Role cue | Neutral prop | Belly finish |
 |------|----------|--------------|--------------|
-| `6` | vanguard / herald | trumpet or horn at the hip | clean cloth, no patches |
-| `7` | raider / saboteur | short dagger at the hip | smooth dark cloth / leather look, no patches |
-| `8` | footman | spear upright beside the body | clean cloth or light padding, no patches |
-| `9` | legion | rectangular shield at one side | clean cloth, studded belt OK, no patches |
-| `10` | peasant | pitchfork upright beside the body | **only rank with burlap patches + rope** |
-| `jack` | blink knight | sword point-down at the hip | clean padded cloth, no patches |
-| `queen` | saint / queen | scepter upright beside the body | fine cloth, no patches |
-| `king` | marshal / bannerman | banner pole upright beside the body | clean officer cloth, no patches |
-| `ace` | juggernaut | axe head resting by the hip | sturdy cloth / hide, studded belt OK, **no patches** |
+| `6` | vanguard / herald | trumpet or horn at the hip | clean cloth |
+| `7` | raider / saboteur | short dagger at the hip | smooth cloth / leather look |
+| `8` | footman | spear upright beside the body | clean cloth or light padding |
+| `9` | legion | rectangular shield at one side | clean cloth, studded belt OK |
+| `10` | peasant | pitchfork upright beside the body | clean cloth; rope belt OK (no patches) |
+| `jack` | blink knight | sword point-down at the hip | clean padded cloth |
+| `queen` | saint / queen | scepter upright beside the body | fine cloth |
+| `king` | marshal / bannerman | banner pole upright beside the body | clean officer cloth |
+| `ace` | juggernaut | axe head resting by the hip | sturdy cloth / hide, studded belt OK |
 
-Shared body language: round belly, rank hat, white gloves, brown boots. **Cloth patches are peasant-only** — do not copy the patched burlap from `style-peasant.png` onto soldiers, assassins, royals, or the viking ace. Shipped rank bases stay red so recolor works.
+Shared body language: round belly, rank hat, white gloves, brown boots. **No square cloth patches on any rank** — identity comes from hat + prop, not ragged repairs. `style-peasant.png` is shape reference only. Shipped rank bases stay red so recolor works.
 
 Motion still lerps in a straight line across one server tick (`stepMs`). A repeated `step` only corrects the target. A removal is walked to its point, then erased.
 
@@ -70,7 +70,7 @@ Motion still lerps in a straight line across one server tick (`stepMs`). A repea
 - Do not recolor a whole army to one team color. Card color stays on the face.
 - The unit body is the circular pixel picture. Do not replace it with a capsule, a flat icon, or a stretched ellipse.
 - Do not ship action poses. Bind pose only until limbs are split for animation.
-- Do not put stitched cloth patches on non-peasant ranks (no viking/assassin/knight with peasant patches).
+- Do not put square cloth patches on any rank. Differ ranks with hat and prop only.
 - Do not invent motion. Lerp toward the latest snapshot across one tick, and walk a removal to its point before erasing it.
 
 ## Next (animation)
