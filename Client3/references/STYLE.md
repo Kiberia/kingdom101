@@ -41,7 +41,7 @@ Draw every rank in the same neutral rest pose so limbs can be cut out and animat
 
 - Face slightly right (¾). Same light from the upper left.
 - **No arms. No legs. No sleeves. No calves.** Only floating white gloves and floating boots — Rayman cutouts. Do not grow limbs between the body and the gloves/boots.
-- **Queen exception:** body is a **dress** (fitted bodice + flared skirt), not a fat sphere. Still red for recolor. Still floating gloves + royal shoes.
+- **Queen:** body is a **round gown** — same circular footprint as other units (matches collider / belly anchor), but clothed as a dress (bodice on top of a circular skirt volume), not a slim column and not a bare fat belly. Still red for recolor. Floating gloves + royal shoes.
 - **Gloves** float at mid-belly height, left and right, clear magenta gap to the belly.
 - **Boots** float under the belly the same way, wide stance, clear magenta gap. Boot *shape* differs by rank (see table), but keep them small simple footwear — do not redesign the whole unit when changing boots.
 - **Weapon / prop** rests neutrally: held down beside one glove, strapped across the belt, or upright at the hip. No swing, thrust, or flourish.
@@ -58,7 +58,7 @@ Draw every rank in the same neutral rest pose so limbs can be cut out and animat
 | `8` | footman | spear upright | quilted gambeson | tall soldier boots with shin strap |
 | `9` | legion | scutum at one side | heavier padding, studs | Roman caligae — strapped sandal-boots |
 | `jack` | blink knight | sword point-down | fine armored padding | metal sabatons / plated toe boots |
-| `queen` | saint / queen | scepter upright | **dress silhouette** (not a fat sphere): gown skirt + bodice in red velvet/silk with gold trim | fine soft royal shoes, gold buckle |
+| `queen` | saint / queen | scepter upright | **round gown** — circular dress volume matching the unit collider circle; velvet/silk + gold, reads as a gown not a fat person | fine soft royal shoes, gold buckle |
 | `king` | marshal / bannerman | banner + gold braid | officer cloth + sash | polished tall black officer boots |
 | `ace` | juggernaut | axe at the hip | plated hide armor | heavy fur-lined war boots with iron toe |
 
