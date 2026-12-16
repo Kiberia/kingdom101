@@ -40,8 +40,10 @@ Units are **bind-pose** sprites (T-pose-like), not action poses. One base pictur
 Draw every rank in the same neutral rest pose so limbs can be cut out and animated later:
 
 - Face slightly right (¾). Same light from the upper left.
-- **Gloves** float at mid-belly height, one on the left of the sphere and one on the right — arms of a T. Open palms or loose fists. Do not stack both gloves on the leading side. Leave a clear empty gap between each glove and the belly (same cutout language as boots).
-- **Boots** match the gloves as floating limbs: wide stance under the sphere, empty magenta between them and under the belly. Boot **design** follows the rank table (work / stealth / soldier / caligae / sabaton / royal / officer / war) — never the same brown work boot on every rank. No stride.
+- **No arms. No legs. No sleeves. No calves.** Only floating white gloves and floating boots — Rayman cutouts. Do not grow limbs between the body and the gloves/boots.
+- **Queen exception:** body is a **dress** (fitted bodice + flared skirt), not a fat sphere. Still red for recolor. Still floating gloves + royal shoes.
+- **Gloves** float at mid-belly height, left and right, clear magenta gap to the belly.
+- **Boots** float under the belly the same way, wide stance, clear magenta gap. Boot *shape* differs by rank (see table), but keep them small simple footwear — do not redesign the whole unit when changing boots.
 - **Weapon / prop** rests neutrally: held down beside one glove, strapped across the belt, or upright at the hip. No swing, thrust, or flourish.
 - Keep head, gloves, boots, and prop **visually separable** from the belly (dark outline, little overlap) so a later pass can split layers.
 - Magenta key `#FF00FF`. Pixel shading with volume on the sphere.
@@ -56,7 +58,7 @@ Draw every rank in the same neutral rest pose so limbs can be cut out and animat
 | `8` | footman | spear upright | quilted gambeson | tall soldier boots with shin strap |
 | `9` | legion | scutum at one side | heavier padding, studs | Roman caligae — strapped sandal-boots |
 | `jack` | blink knight | sword point-down | fine armored padding | metal sabatons / plated toe boots |
-| `queen` | saint / queen | scepter upright | velvet/silk + gold cord | fine soft royal shoes, gold buckle |
+| `queen` | saint / queen | scepter upright | **dress silhouette** (not a fat sphere): gown skirt + bodice in red velvet/silk with gold trim | fine soft royal shoes, gold buckle |
 | `king` | marshal / bannerman | banner + gold braid | officer cloth + sash | polished tall black officer boots |
 | `ace` | juggernaut | axe at the hip | plated hide armor | heavy fur-lined war boots with iron toe |
 
