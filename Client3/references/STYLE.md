@@ -40,12 +40,12 @@ Units are **bind-pose** sprites (T-pose-like), not action poses. One base pictur
 Draw every rank in the same neutral rest pose so limbs can be cut out and animated later:
 
 - Face slightly right (¾). Same light from the upper left.
-- **No arms. No legs. No sleeves. No calves.** Only floating white gloves and floating boots — Rayman cutouts. Do not grow limbs between the body and the gloves/boots.
-- **Queen:** body is a **round gown** — same circular footprint as other units (matches collider / belly anchor), but clothed as a dress (bodice on top of a circular skirt volume), not a slim column and not a bare fat belly. Still red for recolor. Floating gloves + royal shoes.
-- **Gloves** float at mid-belly height, left and right, clear magenta gap to the belly.
-- **Boots** float under the belly the same way, wide stance, clear magenta gap. Boot *shape* differs by rank (see table), but keep them small simple footwear — do not redesign the whole unit when changing boots.
-- **Weapon / prop** rests neutrally: held down beside one glove, strapped across the belt, or upright at the hip. No swing, thrust, or flourish.
-- Keep head, gloves, boots, and prop **visually separable** from the belly (dark outline, little overlap) so a later pass can split layers.
+- **No arms. No legs. No sleeves. No calves. No attached hands.** Only floating white gloves and floating boots — Rayman cutouts with empty magenta between glove/boot and body.
+- **Queen:** round gown matching collider; high empire waist (not mid-sphere / pregnant). Floating gloves + royal shoes.
+- **Gloves** float mid-height left and right, never fused to the body.
+- **Boots** float under the belly, wide stance. **Both boots face the same side** (both point right with the face) — never mirrored outward (footman mistake).
+- **Weapon / prop** is a **separate floating piece** with clear magenta around it — never fused to the belly, belt, or glove. Sit it beside the right side of the body.
+- Head, gloves, boots, and prop must each be cuttable (dark outline, no overlap with the belly).
 - Magenta key `#FF00FF`. Pixel shading with volume on the sphere.
 
 ### Rank identities
