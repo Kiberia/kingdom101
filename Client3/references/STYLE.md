@@ -48,19 +48,19 @@ Draw every rank in the same neutral rest pose so limbs can be cut out and animat
 
 ### Rank identities
 
-| Rank | Role cue | Neutral prop | Belly finish |
-|------|----------|--------------|--------------|
-| `6` | vanguard / herald | trumpet or horn at the hip | clean cloth |
-| `7` | raider / saboteur | short dagger at the hip | smooth cloth / leather look |
-| `8` | footman | spear upright beside the body | clean cloth or light padding |
-| `9` | legion | rectangular shield at one side | clean cloth, studded belt OK |
-| `10` | peasant | pitchfork upright beside the body | clean cloth; rope belt OK (no patches) |
-| `jack` | blink knight | sword point-down at the hip | clean padded cloth |
-| `queen` | saint / queen | scepter upright beside the body | fine cloth |
-| `king` | marshal / bannerman | banner pole upright beside the body | clean officer cloth |
-| `ace` | juggernaut | axe head resting by the hip | sturdy cloth / hide, studded belt OK |
+| Rank | Role cue | Neutral prop | Clothes (match rank value) |
+|------|----------|--------------|----------------------------|
+| `10` | peasant | pitchfork at the hip | cheapest: coarse rough cloth, rope belt, no gold |
+| `6` | vanguard / herald | trumpet at the hip | simple dyed cloth, plain leather belt |
+| `7` | raider / saboteur | dagger at the hip | dark leather wrap, thin strap belt, no ornaments |
+| `8` | footman | spear upright | quilted gambeson padding, plain buckle |
+| `9` | legion | scutum at one side | heavier padded cloth, studded belt, small metal trim |
+| `jack` | blink knight | sword point-down | fine padded armor cloth, metal belt plate |
+| `queen` | saint / queen | scepter upright | rich velvet/silk sheen, gold cord belt, subtle embroidery |
+| `king` | marshal / bannerman | banner pole upright | officer cloth with gold braid / sash, polished buckle |
+| `ace` | juggernaut | axe at the hip | thick hide / armored plates on the sphere, heavy studded belt |
 
-Shared body language: round belly, rank hat, white gloves, brown boots. **No square cloth patches on any rank** — identity comes from hat + prop, not ragged repairs. `style-peasant.png` is shape reference only. Shipped rank bases stay red so recolor works.
+Shared body language: round belly, rank hat, white gloves, brown boots. Clothes quality must **read the rank's worth** — peasant cheapest, ace / royals richest. **No square cloth patches.** Belly fill stays mostly red so recolor works; gold / metal / leather accents can sit on top. `style-peasant.png` is shape reference only.
 
 Motion still lerps in a straight line across one server tick (`stepMs`). A repeated `step` only corrects the target. A removal is walked to its point, then erased.
 
