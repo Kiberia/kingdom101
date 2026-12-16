@@ -40,12 +40,11 @@ Units are **bind-pose** sprites (T-pose-like), not action poses. One base pictur
 Draw every rank in the same neutral rest pose so limbs can be cut out and animated later:
 
 - Face slightly right (¾). Same light from the upper left.
-- **No arms. No legs. No sleeves. No calves. No attached hands.** Only floating white gloves and floating boots — Rayman cutouts with empty magenta between glove/boot and body.
-- **Queen:** round gown matching collider; high empire waist (not mid-sphere / pregnant). Floating gloves + royal shoes.
-- **Gloves** float mid-height left and right, never fused to the body.
-- **Boots** float under the belly, wide stance. **Both boots face the same side** (both point right with the face) — never mirrored outward (footman mistake).
-- **Weapon / prop** is a **separate floating piece** with clear magenta around it — never fused to the belly, belt, or glove. Sit it beside the right side of the body.
-- Head, gloves, boots, and prop must each be cuttable (dark outline, no overlap with the belly).
+- **No arms. No legs. No sleeves. No calves. No hands. No gloves.** Body + head only on the circle; boots and weapon are the only floating parts.
+- **Queen:** round gown matching collider; high empire waist (not mid-sphere / pregnant). Royal shoes, no hands.
+- **Boots** float under the belly, wide stance. **Both boots face the same side** (both point right with the face) — never mirrored outward.
+- **Weapon / prop** is a **separate floating piece** with clear magenta around it — never fused to the belly or belt. Sit it beside the right side of the body.
+- Head, boots, and prop must each be cuttable (dark outline, no overlap with the belly).
 - Magenta key `#FF00FF`. Pixel shading with volume on the sphere.
 
 ### Rank identities
