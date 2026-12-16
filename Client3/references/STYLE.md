@@ -40,8 +40,8 @@ Units are **bind-pose** sprites (T-pose-like), not action poses. One base pictur
 Draw every rank in the same neutral rest pose so limbs can be cut out and animated later:
 
 - Face slightly right (¾). Same light from the upper left.
-- **Gloves** float at mid-belly height, one on the left of the sphere and one on the right — arms of a T. Open palms or loose fists. Do not stack both gloves on the leading side.
-- **Boots** sit parallel under the sphere, both pointing right, with a clear gap under the belly. No stride, no plant-and-push.
+- **Gloves** float at mid-belly height, one on the left of the sphere and one on the right — arms of a T. Open palms or loose fists. Do not stack both gloves on the leading side. Leave a clear empty gap between each glove and the belly (same cutout language as boots).
+- **Boots** match the gloves: two separate floating boots under the sphere, left boot and right boot with space between them, both pointing right, and a clear empty gap under the belly — never tucked into or fused with the sphere. No stride, no plant-and-push.
 - **Weapon / prop** rests neutrally: held down beside one glove, strapped across the belt, or upright at the hip. No swing, thrust, or flourish.
 - Keep head, gloves, boots, and prop **visually separable** from the belly (dark outline, little overlap) so a later pass can split layers.
 - Magenta key `#FF00FF`. Pixel shading with volume on the sphere.
