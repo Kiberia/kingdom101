@@ -37,15 +37,15 @@ Units are **bind-pose** sprites (T-pose-like), not action poses. One base pictur
 
 ### Bind pose (required)
 
-Draw every rank in the same neutral rest pose so limbs can be cut out and animated later:
+Draw every rank so limbs can be cut out and animated later:
 
 - Face slightly right (¾). Same light from the upper left.
-- **No arms. No legs. No sleeves. No calves. No hands. No gloves.** Body + head only on the circle; boots and weapon are the only floating parts.
-- **Queen:** round gown matching collider; high empire waist (not mid-sphere / pregnant). Royal shoes, no hands.
-- **Boots** float under the belly, wide stance. **Both boots face the same side** (both point right with the face) — never mirrored outward.
-- **Weapon / prop** is a **separate floating piece** with clear magenta around it — never fused to the belly or belt. Sit it beside the right side of the body.
-- Head, boots, and prop must each be cuttable (dark outline, no overlap with the belly).
-- Magenta key `#FF00FF`. Pixel shading with volume on the sphere.
+- **Body is a true CIRCLE** (not an oval), uniquely dressed per rank, mostly **red** so belly recolor works.
+- **Rayman hands:** two white floating gloves with clear magenta gap to the body — **no arms, no sleeves**. If the unit has a weapon, one glove may already grip it; the other glove stays empty. Hands must look similar across ranks (same glove language).
+- **Shoes:** two floating shoes unique to that rank (not the same brown work boot on everyone). **Both face the same side** (toes right). No legs/calves.
+- **Queen:** round gown circle matching collider; high empire waist (not pregnant mid-belt).
+- Head, each glove, each shoe, and prop must be cuttable (dark outline, little overlap with the belly).
+- Magenta key `#FF00FF`.
 
 ### Rank identities
 
