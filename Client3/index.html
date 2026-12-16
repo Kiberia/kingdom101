@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Kingdom101</title>
+    <link rel="stylesheet" href="./src/style.css" />
+</head>
+<body>
+    <div id="app">
+        <canvas id="view"></canvas>
+        <header id="meter" aria-label="Урон стен">
+            <div class="ticks" id="ticks-you"></div>
+            <div id="badge">—</div>
+            <div class="ticks right" id="ticks-them"></div>
+        </header>
+        <div id="chip">
+            <div id="chip-title">Образец</div>
+            <div id="chip-detail">Стиль поля, сервер ещё не подключён</div>
+        </div>
+        <footer id="dock">
+            <form id="join">
+                <label>Имя <input id="name" value="Игрок" maxlength="24" /></label>
+                <label>Сокет <input id="url" value="ws://127.0.0.1:8080/ws" spellcheck="false" /></label>
+                <button type="button" id="vs-bot">Против бота</button>
+                <button type="button" id="vs-queue">В очередь</button>
+            </form>
+            <div id="battle" hidden>
+                <div id="table">
+                    <div id="discard-wrap">
+                        <div id="discard" class="seal ghost"><span class="seal-disc"></span><span class="seal-rank">Стол</span></div>
+                    </div>
+                    <div id="counts">Колода —</div>
+                    <button type="button" id="draw">Взять</button>
+                </div>
+                <div id="hand"></div>
+            </div>
+        </footer>
+        <div id="order" hidden>
+            <p>Цвет приказа</p>
+            <div id="order-row"></div>
+        </div>
+        <div id="result" hidden></div>
+    </div>
+    <script type="module" src="./src/main.js"></script>
+</body>
+</html>

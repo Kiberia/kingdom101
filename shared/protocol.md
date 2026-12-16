@@ -133,13 +133,15 @@ Each message is a full snapshot for one player. `hand` is only that player's car
   "gateY": [-2, 0, 2],
   "waveGapMs": 250,
   "units": [
-    { "id": "p1-1", "player": 1, "color": "yellow", "radius": 0.05, "x": 0, "y": 0.0, "vx": 0.05, "vy": 0.0, "destX": 12, "destY": 1.2, "hits": 2, "power": 0.5, "returning": false, "blinkReady": false, "bluePhase": 0.0 }
+    { "id": "p1-1", "player": 1, "color": "yellow", "rank": "6", "radius": 0.05, "x": 0, "y": 0.0, "vx": 0.05, "vy": 0.0, "destX": 12, "destY": 1.2, "hits": 2, "power": 0.5, "returning": false, "blinkReady": false, "bluePhase": 0.0 }
   ],
   "removed": [],
   "winner": null,
   "matchResult": null
 }
 ```
+
+Each unit's `rank` is the card that released it (`6`, `7`, `8`, `9`, `10`, `jack`, `queen`, `king`, `ace`). A queen's people keep her card color. `orderColor` binds only the next card.
 
 `removed` lists unit events since the previous snapshot: `{ "id", "player", "reason", "x", "y", "color", "power" }`. `reason` is `collision`, `exit`, `turn` (green bounced off enemy wall and is heading home), or `blink` (jack leaped forward from `x`, `y`). A unit missing from `units` is dead and never comes back. The client walks it to that point and only then erases it. Snapshots that follow a play, draw, or pass may carry an empty `removed`; that does not revive anyone.
 

@@ -37,7 +37,12 @@ public final class UnitSpawner {
 
     public static List<Circle> spawn(RoomState room, int player, int count, String color,
             int hits, double power, boolean blink, UnitIds ids) {
-        return spawnGates(room, player, count, color, hits, power, blink, ids);
+        return spawn(room, player, count, color, hits, power, blink, "", ids);
+    }
+
+    public static List<Circle> spawn(RoomState room, int player, int count, String color,
+            int hits, double power, boolean blink, String rank, UnitIds ids) {
+        return spawnGates(room, player, count, color, hits, power, blink, rank, ids);
     }
 
     /**
@@ -49,12 +54,23 @@ public final class UnitSpawner {
         if (count <= 0) {
             return new ArrayList<>();
         }
+        return spawnRetinue(room, player, count, color, escortHits, escortPower,
+                commanderHits, commanderPower, "", ids);
+    }
+
+    public static List<Circle> spawnRetinue(RoomState room, int player, int count, String color,
+            int escortHits, double escortPower, int commanderHits, double commanderPower,
+            String rank, UnitIds ids) {
+        if (count <= 0) {
+            return new ArrayList<>();
+        }
         return spawnRetinueGates(room, player, count, color, escortHits, escortPower,
-                commanderHits, commanderPower, ids);
+                commanderHits, commanderPower, rank, ids);
     }
 
     private static List<Circle> spawnRetinueGates(RoomState room, int player, int count, String color,
-            int escortHits, double escortPower, int commanderHits, double commanderPower, UnitIds ids) {
+            int escortHits, double escortPower, int commanderHits, double commanderPower,
+            String rank, UnitIds ids) {
         List<Circle> created = new ArrayList<>();
         double startX = player == 1 ? FieldRules.MIN_X : FieldRules.MAX_X;
         double destX = player == 1 ? FieldRules.MAX_X : FieldRules.MIN_X;
@@ -72,24 +88,24 @@ public final class UnitSpawner {
             double destY = clampDestY(focalY + offset);
             int wave = i / FieldRules.GATE_COUNT;
             if (wave == 0) {
-                created.add(Circle.between(id, player, startX, fromY, destX, destY,
-                        color, escortHits, escortPower));
+                created.add(ranked(Circle.between(id, player, startX, fromY, destX, destY,
+                        color, escortHits, escortPower), rank));
             } else {
                 room.getPendingSpawns().add(new PendingSpawn(
                         id, player, fromY, destY, color, escortHits, escortPower,
-                        room.getStep() + wave * gap));
+                        room.getStep() + wave * gap, false, rank));
             }
         }
         double centerGateY = FieldRules.GATE_Y[CardTag.RETINUE_COMMANDER_GATE_INDEX];
         String commanderId = ids.next(player);
         if (escorts == 0) {
-            created.add(Circle.between(commanderId, player, startX, centerGateY, destX, focalY,
-                    color, commanderHits, commanderPower));
+            created.add(ranked(Circle.between(commanderId, player, startX, centerGateY, destX, focalY,
+                    color, commanderHits, commanderPower), rank));
         } else {
             int commanderWave = (escorts + FieldRules.GATE_COUNT - 1) / FieldRules.GATE_COUNT;
             room.getPendingSpawns().add(new PendingSpawn(
                     commanderId, player, centerGateY, focalY, color, commanderHits, commanderPower,
-                    room.getStep() + commanderWave * gap));
+                    room.getStep() + commanderWave * gap, false, rank));
         }
         return created;
     }
@@ -110,6 +126,11 @@ public final class UnitSpawner {
 
     public static List<Circle> spawnGates(RoomState room, int player, int count, String color,
             int hits, double power, boolean blink, UnitIds ids) {
+        return spawnGates(room, player, count, color, hits, power, blink, "", ids);
+    }
+
+    public static List<Circle> spawnGates(RoomState room, int player, int count, String color,
+            int hits, double power, boolean blink, String rank, UnitIds ids) {
         List<Circle> created = new ArrayList<>();
         if (count <= 0) {
             return created;
@@ -128,12 +149,12 @@ public final class UnitSpawner {
             String id = ids.next(player);
             int wave = i / FieldRules.GATE_COUNT;
             if (wave == 0) {
-                created.add(Circle.between(id, player, startX, from.get(i), destX, to.get(i),
-                        color, hits, power, blink));
+                created.add(ranked(Circle.between(id, player, startX, from.get(i), destX, to.get(i),
+                        color, hits, power, blink), rank));
             } else {
                 room.getPendingSpawns().add(new PendingSpawn(
                         id, player, from.get(i), to.get(i), color, hits, power,
-                        room.getStep() + wave * gap, blink));
+                        room.getStep() + wave * gap, blink, rank));
             }
         }
         return created;
@@ -155,7 +176,7 @@ public final class UnitSpawner {
             it.remove();
             double startX = pending.player() == 1 ? FieldRules.MIN_X : FieldRules.MAX_X;
             double destX = pending.player() == 1 ? FieldRules.MAX_X : FieldRules.MIN_X;
-            created.add(Circle.between(
+            created.add(ranked(Circle.between(
                     pending.id(),
                     pending.player(),
                     startX,
@@ -165,7 +186,7 @@ public final class UnitSpawner {
                     pending.color(),
                     pending.hits(),
                     pending.power(),
-                    pending.blink()));
+                    pending.blink()), pending.rank()));
         }
         room.getUnits().addAll(created);
         return created;
@@ -173,6 +194,11 @@ public final class UnitSpawner {
 
     public interface UnitIds {
         String next(int player);
+    }
+
+    private static Circle ranked(Circle circle, String rank) {
+        circle.setRank(rank);
+        return circle;
     }
 
     private static double rangeY(Random random) {

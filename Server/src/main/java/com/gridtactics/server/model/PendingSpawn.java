@@ -13,7 +13,21 @@ public record PendingSpawn(
         int hits,
         double power,
         int releaseStep,
-        boolean blink) {
+        boolean blink,
+        String rank) {
+
+    public PendingSpawn(
+            String id,
+            int player,
+            double fromY,
+            double destY,
+            String color,
+            int hits,
+            double power,
+            int releaseStep,
+            boolean blink) {
+        this(id, player, fromY, destY, color, hits, power, releaseStep, blink, "");
+    }
 
     public PendingSpawn(
             String id,
@@ -24,6 +38,6 @@ public record PendingSpawn(
             int hits,
             double power,
             int releaseStep) {
-        this(id, player, fromY, destY, color, hits, power, releaseStep, false);
+        this(id, player, fromY, destY, color, hits, power, releaseStep, false, "");
     }
 }

@@ -29,6 +29,7 @@ Vite proxies `/wsjs` to the Java server on `:8080`.
 |------|------|
 | `Client2/` | Browser Three.js client (recommended) |
 | `Client/` | Godot client |
+| `Client3/` | three.js web client (snapshots only) |
 | `Server/` | Java server (Maven wrapper inside) |
 | `shared/` | Field, cards, protocol, rules |
 

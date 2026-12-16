@@ -21,6 +21,8 @@ public final class Circle {
     private double destY;
     /** Card color that released this unit, or null when the unit was not spawned by a card. */
     private final String color;
+    /** Card rank that released this unit (`6`..`ace`), empty when unknown. */
+    private String rank = "";
     private double startX;
     private double startY;
     private double pathLength;
@@ -127,8 +129,10 @@ public final class Circle {
     }
 
     public Circle copy() {
-        return new Circle(id, player, radius, x, y, vx, vy, destX, destY, color, hits, power,
+        Circle copy = new Circle(id, player, radius, x, y, vx, vy, destX, destY, color, hits, power,
                 startX, startY, traveled, homeX, homeY, returning, blinkReady, bluePhase);
+        copy.rank = rank;
+        return copy;
     }
 
     /**
@@ -334,6 +338,14 @@ public final class Circle {
 
     public String getColor() {
         return color;
+    }
+
+    public String getRank() {
+        return rank;
+    }
+
+    public void setRank(String rank) {
+        this.rank = rank == null ? "" : rank;
     }
 
     public int getHits() {

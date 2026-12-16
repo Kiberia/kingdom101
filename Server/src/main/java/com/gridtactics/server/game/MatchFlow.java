@@ -559,6 +559,7 @@ public final class MatchFlow {
                         unitPower,
                         unitHits,
                         commanderPower,
+                        taken.rank(),
                         who -> "p" + who + "-" + room.nextUnitSerial());
             } else {
                 boolean blink = !isSix && CardCatalog.hasBlink(taken);
@@ -570,6 +571,7 @@ public final class MatchFlow {
                         unitHits,
                         unitPower,
                         blink,
+                        taken.rank(),
                         who -> "p" + who + "-" + room.nextUnitSerial());
             }
             room.getUnits().addAll(spawned);
