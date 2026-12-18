@@ -633,6 +633,31 @@ function isClothRed(r, gch, b) {
     return true;
 }
 
+/** Darker coat seams / stitch lines that should follow the card color too. */
+function isClothSeam(r, gch, b) {
+    if (isClothRed(r, gch, b)) return true;
+    const [h, s, l] = rgbToHsl(r, gch, b);
+    if (!(h <= 22 || h >= 338)) return false;
+    if (l > 0.55 || l < 0.02) return false;
+    if (r < 22) return false;
+    if (r <= gch + 12 || r <= b + 12) return false;
+    if (gch > r * 0.45 || b > r * 0.45) return false;
+    return s > 0.25;
+}
+
+/** Bright pinkish JPEG leftovers on the coat edge (too much green for isClothRed).
+ *  Does NOT include dark seams — those look like eye-socket shadows in the head zone. */
+function isClothSpeck(r, gch, b) {
+    if (isClothRed(r, gch, b)) return true;
+    const [h, s, l] = rgbToHsl(r, gch, b);
+    if (!(h <= 28 || h >= 330)) return false;
+    if (s < 0.4 || l < 0.15 || l > 0.7) return false;
+    if (r < 150) return false;
+    if (r <= gch + 80 || r <= b + 80) return false;
+    if (gch > r * 0.55 || b > r * 0.55) return false;
+    return true;
+}
+
 /** Skin / brown hair seeds — never recolored; dilated only in the head zone. */
 function isSkinOrHair(r, gch, b) {
     if (isClothRed(r, gch, b)) return false;
@@ -669,9 +694,17 @@ function dilateMask(mask, w, h, rad) {
 function findClothPaintMask(data, w, h) {
     const n = w * h;
     const cloth = new Uint8Array(n);
+    const seam = new Uint8Array(n);
+    const speck = new Uint8Array(n);
     for (let i = 0; i < n; i++) {
         const p = i * 4;
-        if (data[p + 3] > 20 && isClothRed(data[p], data[p + 1], data[p + 2])) cloth[i] = 1;
+        if (data[p + 3] <= 20) continue;
+        const r = data[p];
+        const gch = data[p + 1];
+        const b = data[p + 2];
+        if (isClothRed(r, gch, b)) cloth[i] = 1;
+        else if (isClothSeam(r, gch, b)) seam[i] = 1;
+        else if (isClothSpeck(r, gch, b)) speck[i] = 1;
     }
     const bridged = dilateMask(cloth, w, h, Math.max(4, Math.round(w / 64)));
     const seen = new Uint8Array(n);
@@ -702,13 +735,13 @@ function findClothPaintMask(data, w, h) {
     for (const i of best) {
         if (cloth[i]) paint[i] = 1;
     }
-    // Pull in leftover cloth speckles that touch the painted coat/hat.
-    for (let pass = 0; pass < 12; pass++) {
+    // Pull in leftover cloth speckles and dark red stitch seams that touch the painted coat/hat.
+    for (let pass = 0; pass < 16; pass++) {
         let added = 0;
         for (let y = 0; y < h; y++) {
             for (let x = 0; x < w; x++) {
                 const i = y * w + x;
-                if (paint[i] || !cloth[i]) continue;
+                if (paint[i] || !(cloth[i] || seam[i] || speck[i])) continue;
                 if (
                     (x > 0 && paint[i - 1])
                     || (x + 1 < w && paint[i + 1])
@@ -721,6 +754,11 @@ function findClothPaintMask(data, w, h) {
             }
         }
         if (!added) break;
+    }
+    // One-pixel gaps (JPEG shadow between coat and stitch) — absorb nearby cloth/seam/speck.
+    const nearPaint = dilateMask(paint, w, h, 2);
+    for (let i = 0; i < n; i++) {
+        if (!paint[i] && nearPaint[i] && (cloth[i] || seam[i] || speck[i])) paint[i] = 1;
     }
     let minY = h;
     let maxY = 0;
@@ -781,11 +819,13 @@ function recolorBelly(source, hue) {
         if (y > paintMaxY) paintMaxY = y;
     }
     const headLimit = paintMinY + (paintMaxY - paintMinY) * 0.55;
+    // Only upper-head skin seeds define the face band — belly/coat false-skin must not pull it down.
+    const faceSeedLimit = paintMinY + (paintMaxY - paintMinY) * 0.28;
     const protect = new Uint8Array(w * h);
     let faceTop = h;
     let faceBottom = 0;
     for (let y = 0; y < h; y++) {
-        if (y > headLimit) continue;
+        if (y > faceSeedLimit) continue;
         for (let x = 0; x < w; x++) {
             const i = (y * w + x) * 4;
             if (d[i + 3] < 20) continue;
@@ -811,11 +851,27 @@ function recolorBelly(source, hue) {
             const r0 = d[i];
             const g0 = d[i + 1];
             const b0 = d[i + 2];
-            if (y >= faceMid && y <= chinBottom && blocked[p]) {
-                // Near the chin, skip soft/skin-adjacent reds, but keep strong coat/collar cloth.
-                const [, s0] = rgbToHsl(r0, g0, b0);
-                const strongCoat = s0 > 0.7 && r0 > 80 && g0 < r0 * 0.2 && b0 < r0 * 0.2;
-                if (!strongCoat) continue;
+            // Upper head/mask zone: never tint skin/hair or dark seam-like eye shadows.
+            // Only saturated mask cloth (isClothRed) or bright pink coat speckles may recolor.
+            // Seam-only pixels here are eyelid/hood edge shadows, not coat stitches.
+            if (y <= chinBottom) {
+                // Slightly below faceMid covers brows; mask folds sit lower and must fully recolor.
+                const eyeProtectBottom = faceTop < h
+                    ? faceMid + Math.round(Math.max(8, (faceBottom - faceTop) * 0.15))
+                    : faceMid;
+                const coreFace = faceTop < h && y >= faceTop && y <= eyeProtectBottom;
+                if (coreFace) {
+                    // Eye band: only bright mask cloth. Dark "cloth red" here is brow / socket shadow.
+                    if (!(isClothRed(r0, g0, b0) && r0 >= 110)) continue;
+                } else {
+                    if (isSkinOrHair(r0, g0, b0) && !isClothRed(r0, g0, b0) && !isClothSpeck(r0, g0, b0)) {
+                        continue;
+                    }
+                    if (!isClothRed(r0, g0, b0) && !isClothSpeck(r0, g0, b0)) continue;
+                }
+            } else if (isSkinOrHair(r0, g0, b0) && !isClothRed(r0, g0, b0) && !isClothSeam(r0, g0, b0)) {
+                // Body below chin: dark coat seams can look brown — keep them as cloth.
+                continue;
             }
             const [, s, l] = rgbToHsl(r0, g0, b0);
             const [r, gch, b] = hslToRgb(hue, Math.min(0.82, s), l);
