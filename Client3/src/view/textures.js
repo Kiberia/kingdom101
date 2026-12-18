@@ -621,6 +621,88 @@ function hslToRgb(h, s, l) {
     return [(r + m) * 255, (g + m) * 255, (b + m) * 255];
 }
 
+/** Card-color cloth: saturated red with little green/blue (not peach skin, not brown hair). */
+function isClothRed(r, gch, b) {
+    const [h, s, l] = rgbToHsl(r, gch, b);
+    if (s < 0.52) return false;
+    if (!(h <= 14 || h >= 348)) return false;
+    if (l > 0.7 || l < 0.04) return false;
+    if (r < 40) return false;
+    if (gch > r * 0.28) return false;
+    if (b > r * 0.28) return false;
+    return true;
+}
+
+/** Skin / brown hair seeds — dilated so chin overlap on the belly is not recolored. */
+function isSkinOrHair(r, gch, b) {
+    if (isClothRed(r, gch, b)) return false;
+    const [h, s, l] = rgbToHsl(r, gch, b);
+    if (l >= 0.18 && l <= 0.9 && h >= 5 && h <= 55 && gch > r * 0.22) return true;
+    if (l >= 0.08 && l <= 0.5 && (h <= 45 || h >= 340) && gch > Math.max(8, r * 0.18) && gch + 8 >= b) {
+        return true;
+    }
+    if (l <= 0.42 && h >= 5 && h <= 45 && r >= 18 && gch > r * 0.18 && gch < r * 0.75) return true;
+    return false;
+}
+
+function findClothBelly(data, w, h) {
+    let best = 0;
+    let bestY = Math.floor(h * 0.5);
+    let bestX0 = 0;
+    let bestX1 = w - 1;
+    for (let y = 0; y < h; y++) {
+        let run = 0;
+        let run0 = 0;
+        const row = y * w * 4;
+        for (let x = 0; x < w; x++) {
+            const i = row + x * 4;
+            const ok = data[i + 3] > 20 && isClothRed(data[i], data[i + 1], data[i + 2]);
+            if (ok) {
+                if (run === 0) run0 = x;
+                run += 1;
+            } else if (run > best) {
+                best = run;
+                bestY = y;
+                bestX0 = run0;
+                bestX1 = x - 1;
+                run = 0;
+            } else {
+                run = 0;
+            }
+        }
+        if (run > best) {
+            best = run;
+            bestY = y;
+            bestX0 = run0;
+            bestX1 = w - 1;
+        }
+    }
+    const cx = (bestX0 + bestX1) * 0.5;
+    const cy = bestY;
+    const radius = Math.max(8, best * 0.5 * 1.04);
+    return { cx, cy, radius, frac: Math.max(0.2, best / w) };
+}
+
+function dilateMask(mask, w, h, rad) {
+    const out = new Uint8Array(mask);
+    const r2 = rad * rad;
+    for (let y = 0; y < h; y++) {
+        for (let x = 0; x < w; x++) {
+            if (!mask[y * w + x]) continue;
+            for (let dy = -rad; dy <= rad; dy++) {
+                const yy = y + dy;
+                if (yy < 0 || yy >= h) continue;
+                const span = Math.floor(Math.sqrt(r2 - dy * dy));
+                for (let dx = -span; dx <= span; dx++) {
+                    const xx = x + dx;
+                    if (xx >= 0 && xx < w) out[yy * w + xx] = 1;
+                }
+            }
+        }
+    }
+    return out;
+}
+
 function recolorBelly(source, hue) {
     const canvas = document.createElement('canvas');
     canvas.width = source.width;
@@ -629,15 +711,36 @@ function recolorBelly(source, hue) {
     g.drawImage(source, 0, 0);
     const frame = g.getImageData(0, 0, canvas.width, canvas.height);
     const d = frame.data;
-    for (let i = 0; i < d.length; i += 4) {
-        if (d[i + 3] < 20) continue;
-        const [h, s, l] = rgbToHsl(d[i], d[i + 1], d[i + 2]);
-        const red = s > 0.45 && (h < 18 || h > 345);
-        if (!red) continue;
-        const [r, gch, b] = hslToRgb(hue, Math.min(0.82, s), l);
-        d[i] = r;
-        d[i + 1] = gch;
-        d[i + 2] = b;
+    const w = canvas.width;
+    const h = canvas.height;
+    const belly = findClothBelly(d, w, h);
+    const protect = new Uint8Array(w * h);
+    for (let y = 0; y < h; y++) {
+        for (let x = 0; x < w; x++) {
+            const i = (y * w + x) * 4;
+            if (d[i + 3] < 20) continue;
+            if (isSkinOrHair(d[i], d[i + 1], d[i + 2])) protect[y * w + x] = 1;
+        }
+    }
+    // ~20px on 1024 masters → ~10 on the packed 512 atlas; covers chin sitting on the belly.
+    const blocked = dilateMask(protect, w, h, Math.max(8, Math.round(w / 50)));
+    const r2 = belly.radius * belly.radius;
+    for (let y = 0; y < h; y++) {
+        for (let x = 0; x < w; x++) {
+            const p = y * w + x;
+            const i = p * 4;
+            if (d[i + 3] < 20) continue;
+            if (!isClothRed(d[i], d[i + 1], d[i + 2])) continue;
+            const dx = x - belly.cx;
+            const dy = y - belly.cy;
+            if (dx * dx + dy * dy > r2) continue;
+            if (blocked[p]) continue;
+            const [, s, l] = rgbToHsl(d[i], d[i + 1], d[i + 2]);
+            const [r, gch, b] = hslToRgb(hue, Math.min(0.82, s), l);
+            d[i] = r;
+            d[i + 1] = gch;
+            d[i + 2] = b;
+        }
     }
     g.putImageData(frame, 0, 0);
     const tex = new THREE.CanvasTexture(canvas);
@@ -645,6 +748,12 @@ function recolorBelly(source, hue) {
     tex.magFilter = THREE.NearestFilter;
     tex.minFilter = THREE.NearestFilter;
     tex.generateMipmaps = false;
+    tex.userData = tex.userData || {};
+    tex.userData.belly = {
+        x: belly.cx / w,
+        y: 1 - belly.cy / h,
+        frac: belly.frac,
+    };
     return tex;
 }
 
@@ -664,8 +773,9 @@ export function loadUnitArt() {
             const cut = keyBackground(img);
             for (const color of CARD_COLORS) {
                 const mat = materialFor(color, rank);
-                mat.map = recolorBelly(cut.canvas, BELLY_HUE[color]);
-                mat.userData.belly = cut.belly;
+                const map = recolorBelly(cut.canvas, BELLY_HUE[color]);
+                mat.map = map;
+                mat.userData.belly = map.userData.belly || cut.belly;
                 mat.needsUpdate = true;
             }
         }));
