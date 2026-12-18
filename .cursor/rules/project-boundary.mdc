@@ -29,3 +29,12 @@ Do not search, scan, or open paths outside this repository. That includes the us
 - Change a shared contract in `shared/` first, then update `Client/` and `Server/` to match it.
 - Match/round/card/life rules: follow `shared/rules.md` and `handoff.md`. Live flow is `MatchFlow` + `UnitSpawner`, not `CircleSpawner`.
 - Leave Godot import caches and export credentials untracked. The root `.gitignore` already lists them.
+
+## Git branches
+
+Do **not** create a new branch for every change or every agent turn.
+
+- Stay on the current feature branch and keep committing / pushing there while the work is related.
+- Reuse the open PR on that branch; update it instead of opening another.
+- Create a new branch only when starting a clearly separate effort, or when the user explicitly asks for one.
+- Do not branch off a new name just to land a small follow-up, a rule tweak, or a continuation of the same pass.

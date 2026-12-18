@@ -359,6 +359,7 @@ function stampRing(g, cx, cy, r, thick) {
 
 const unitMats = new Map();
 
+// Bind-pose (T-pose-like) masters — see references/STYLE.md. Belly stays red for recolor.
 const RANK_FILE = {
     '6': 'rank-6.jpg',
     '7': 'rank-7.jpg',
@@ -620,6 +621,184 @@ function hslToRgb(h, s, l) {
     return [(r + m) * 255, (g + m) * 255, (b + m) * 255];
 }
 
+/** Card-color cloth: saturated red with little green/blue (not peach skin, not brown hair). */
+function isClothRed(r, gch, b) {
+    const [h, s, l] = rgbToHsl(r, gch, b);
+    if (s < 0.48) return false;
+    if (!(h <= 16 || h >= 345)) return false;
+    if (l > 0.72 || l < 0.04) return false;
+    if (r < 35) return false;
+    if (gch > r * 0.32) return false;
+    if (b > r * 0.32) return false;
+    return true;
+}
+
+/** Darker coat seams / stitch lines that should follow the card color too. */
+function isClothSeam(r, gch, b) {
+    if (isClothRed(r, gch, b)) return true;
+    const [h, s, l] = rgbToHsl(r, gch, b);
+    if (!(h <= 22 || h >= 338)) return false;
+    if (l > 0.55 || l < 0.02) return false;
+    if (r < 22) return false;
+    if (r <= gch + 12 || r <= b + 12) return false;
+    if (gch > r * 0.45 || b > r * 0.45) return false;
+    return s > 0.25;
+}
+
+/** Bright pinkish JPEG leftovers on the coat edge (too much green for isClothRed).
+ *  Does NOT include dark seams — those look like eye-socket shadows in the head zone. */
+function isClothSpeck(r, gch, b) {
+    if (isClothRed(r, gch, b)) return true;
+    const [h, s, l] = rgbToHsl(r, gch, b);
+    if (!(h <= 28 || h >= 330)) return false;
+    if (s < 0.4 || l < 0.15 || l > 0.7) return false;
+    if (r < 150) return false;
+    if (r <= gch + 80 || r <= b + 80) return false;
+    if (gch > r * 0.55 || b > r * 0.55) return false;
+    return true;
+}
+
+/** Skin / brown hair seeds — never recolored; dilated only in the head zone. */
+function isSkinOrHair(r, gch, b) {
+    if (isClothRed(r, gch, b)) return false;
+    const [h, s, l] = rgbToHsl(r, gch, b);
+    if (l >= 0.18 && l <= 0.9 && h >= 5 && h <= 55 && gch > r * 0.22) return true;
+    if (l >= 0.08 && l <= 0.5 && (h <= 45 || h >= 340) && gch > Math.max(8, r * 0.18) && gch + 8 >= b) {
+        return true;
+    }
+    if (l <= 0.42 && h >= 5 && h <= 45 && r >= 18 && gch > r * 0.18 && gch < r * 0.75) return true;
+    return false;
+}
+
+function dilateMask(mask, w, h, rad) {
+    const out = new Uint8Array(mask);
+    const r2 = rad * rad;
+    for (let y = 0; y < h; y++) {
+        for (let x = 0; x < w; x++) {
+            if (!mask[y * w + x]) continue;
+            for (let dy = -rad; dy <= rad; dy++) {
+                const yy = y + dy;
+                if (yy < 0 || yy >= h) continue;
+                const span = Math.floor(Math.sqrt(r2 - dy * dy));
+                for (let dx = -span; dx <= span; dx++) {
+                    const xx = x + dx;
+                    if (xx >= 0 && xx < w) out[yy * w + xx] = 1;
+                }
+            }
+        }
+    }
+    return out;
+}
+
+/** Largest cloth region, bridging thin belts so the whole gown/coat recolors. */
+function findClothPaintMask(data, w, h) {
+    const n = w * h;
+    const cloth = new Uint8Array(n);
+    const seam = new Uint8Array(n);
+    const speck = new Uint8Array(n);
+    for (let i = 0; i < n; i++) {
+        const p = i * 4;
+        if (data[p + 3] <= 20) continue;
+        const r = data[p];
+        const gch = data[p + 1];
+        const b = data[p + 2];
+        if (isClothRed(r, gch, b)) cloth[i] = 1;
+        else if (isClothSeam(r, gch, b)) seam[i] = 1;
+        else if (isClothSpeck(r, gch, b)) speck[i] = 1;
+    }
+    const bridged = dilateMask(cloth, w, h, Math.max(4, Math.round(w / 64)));
+    const seen = new Uint8Array(n);
+    let best = [];
+    for (let i = 0; i < n; i++) {
+        if (seen[i] || !bridged[i]) continue;
+        const stack = [i];
+        seen[i] = 1;
+        const comp = [];
+        while (stack.length) {
+            const q = stack.pop();
+            comp.push(q);
+            const qx = q % w;
+            const qy = (q / w) | 0;
+            const neigh = [q - 1, q + 1, q - w, q + w];
+            for (const nq of neigh) {
+                if (nq < 0 || nq >= n) continue;
+                const nx = nq % w;
+                if (Math.abs(nx - qx) > 1) continue;
+                if (seen[nq] || !bridged[nq]) continue;
+                seen[nq] = 1;
+                stack.push(nq);
+            }
+        }
+        if (comp.length > best.length) best = comp;
+    }
+    const paint = new Uint8Array(n);
+    for (const i of best) {
+        if (cloth[i]) paint[i] = 1;
+    }
+    // Pull in leftover cloth speckles and dark red stitch seams that touch the painted coat/hat.
+    for (let pass = 0; pass < 16; pass++) {
+        let added = 0;
+        for (let y = 0; y < h; y++) {
+            for (let x = 0; x < w; x++) {
+                const i = y * w + x;
+                if (paint[i] || !(cloth[i] || seam[i] || speck[i])) continue;
+                if (
+                    (x > 0 && paint[i - 1])
+                    || (x + 1 < w && paint[i + 1])
+                    || (y > 0 && paint[i - w])
+                    || (y + 1 < h && paint[i + w])
+                ) {
+                    paint[i] = 1;
+                    added += 1;
+                }
+            }
+        }
+        if (!added) break;
+    }
+    // One-pixel gaps (JPEG shadow between coat and stitch) — absorb nearby cloth/seam/speck.
+    const nearPaint = dilateMask(paint, w, h, 2);
+    for (let i = 0; i < n; i++) {
+        if (!paint[i] && nearPaint[i] && (cloth[i] || seam[i] || speck[i])) paint[i] = 1;
+    }
+    let minY = h;
+    let maxY = 0;
+    let minX = w;
+    let maxX = 0;
+    let count = 0;
+    let sumX = 0;
+    let sumY = 0;
+    for (let i = 0; i < n; i++) {
+        if (!paint[i]) continue;
+        const x = i % w;
+        const y = (i / w) | 0;
+        count += 1;
+        sumX += x;
+        sumY += y;
+        if (x < minX) minX = x;
+        if (x > maxX) maxX = x;
+        if (y < minY) minY = y;
+        if (y > maxY) maxY = y;
+    }
+    if (!count) {
+        return {
+            paint,
+            belly: { x: 0.5, y: 0.5, frac: 0.5 },
+            headZone: 0,
+        };
+    }
+    const bw = maxX - minX + 1;
+    const bh = maxY - minY + 1;
+    return {
+        paint,
+        belly: {
+            x: sumX / count / w,
+            y: 1 - sumY / count / h,
+            frac: Math.max(0.2, Math.min(bw, bh) / Math.min(w, h)),
+        },
+        headZone: minY + (maxY - minY) * 0.36,
+    };
+}
+
 function recolorBelly(source, hue) {
     const canvas = document.createElement('canvas');
     canvas.width = source.width;
@@ -628,15 +807,78 @@ function recolorBelly(source, hue) {
     g.drawImage(source, 0, 0);
     const frame = g.getImageData(0, 0, canvas.width, canvas.height);
     const d = frame.data;
-    for (let i = 0; i < d.length; i += 4) {
-        if (d[i + 3] < 20) continue;
-        const [h, s, l] = rgbToHsl(d[i], d[i + 1], d[i + 2]);
-        const red = s > 0.45 && (h < 18 || h > 345);
-        if (!red) continue;
-        const [r, gch, b] = hslToRgb(hue, Math.min(0.82, s), l);
-        d[i] = r;
-        d[i + 1] = gch;
-        d[i + 2] = b;
+    const w = canvas.width;
+    const h = canvas.height;
+    const { paint, belly, headZone } = findClothPaintMask(d, w, h);
+    let paintMinY = h;
+    let paintMaxY = 0;
+    for (let i = 0; i < w * h; i++) {
+        if (!paint[i]) continue;
+        const y = (i / w) | 0;
+        if (y < paintMinY) paintMinY = y;
+        if (y > paintMaxY) paintMaxY = y;
+    }
+    const headLimit = paintMinY + (paintMaxY - paintMinY) * 0.55;
+    // Only upper-head skin seeds define the face band — belly/coat false-skin must not pull it down.
+    const faceSeedLimit = paintMinY + (paintMaxY - paintMinY) * 0.28;
+    const protect = new Uint8Array(w * h);
+    let faceTop = h;
+    let faceBottom = 0;
+    for (let y = 0; y < h; y++) {
+        if (y > faceSeedLimit) continue;
+        for (let x = 0; x < w; x++) {
+            const i = (y * w + x) * 4;
+            if (d[i + 3] < 20) continue;
+            if (!isSkinOrHair(d[i], d[i + 1], d[i + 2])) continue;
+            protect[y * w + x] = 1;
+            if (y < faceTop) faceTop = y;
+            if (y > faceBottom) faceBottom = y;
+        }
+    }
+    // Block only around the face/chin band so hat cloth above the face still recolors.
+    const blocked = dilateMask(protect, w, h, Math.max(6, Math.round(w / 40)));
+    // Protect only the lower face/chin band. Hat cloth sits above the face midpoint and must recolor.
+    const faceMid = faceTop < h ? (faceTop + faceBottom) * 0.5 : headZone;
+    const chinBottom = Math.min(
+        headLimit,
+        Math.max(headZone, faceBottom + Math.round(h * 0.02)),
+    );
+    for (let y = 0; y < h; y++) {
+        for (let x = 0; x < w; x++) {
+            const p = y * w + x;
+            if (!paint[p]) continue;
+            const i = p * 4;
+            const r0 = d[i];
+            const g0 = d[i + 1];
+            const b0 = d[i + 2];
+            // Upper head/mask zone: never tint skin/hair or dark seam-like eye shadows.
+            // Only saturated mask cloth (isClothRed) or bright pink coat speckles may recolor.
+            // Seam-only pixels here are eyelid/hood edge shadows, not coat stitches.
+            if (y <= chinBottom) {
+                // Slightly below faceMid covers brows; mask folds sit lower and must fully recolor.
+                const eyeProtectBottom = faceTop < h
+                    ? faceMid + Math.round(Math.max(8, (faceBottom - faceTop) * 0.15))
+                    : faceMid;
+                const coreFace = faceTop < h && y >= faceTop && y <= eyeProtectBottom;
+                if (coreFace) {
+                    // Eye band: only bright mask cloth. Dark "cloth red" here is brow / socket shadow.
+                    if (!(isClothRed(r0, g0, b0) && r0 >= 110)) continue;
+                } else {
+                    if (isSkinOrHair(r0, g0, b0) && !isClothRed(r0, g0, b0) && !isClothSpeck(r0, g0, b0)) {
+                        continue;
+                    }
+                    if (!isClothRed(r0, g0, b0) && !isClothSpeck(r0, g0, b0)) continue;
+                }
+            } else if (isSkinOrHair(r0, g0, b0) && !isClothRed(r0, g0, b0) && !isClothSeam(r0, g0, b0)) {
+                // Body below chin: dark coat seams can look brown — keep them as cloth.
+                continue;
+            }
+            const [, s, l] = rgbToHsl(r0, g0, b0);
+            const [r, gch, b] = hslToRgb(hue, Math.min(0.82, s), l);
+            d[i] = r;
+            d[i + 1] = gch;
+            d[i + 2] = b;
+        }
     }
     g.putImageData(frame, 0, 0);
     const tex = new THREE.CanvasTexture(canvas);
@@ -644,6 +886,8 @@ function recolorBelly(source, hue) {
     tex.magFilter = THREE.NearestFilter;
     tex.minFilter = THREE.NearestFilter;
     tex.generateMipmaps = false;
+    tex.userData = tex.userData || {};
+    tex.userData.belly = belly;
     return tex;
 }
 
@@ -663,8 +907,9 @@ export function loadUnitArt() {
             const cut = keyBackground(img);
             for (const color of CARD_COLORS) {
                 const mat = materialFor(color, rank);
-                mat.map = recolorBelly(cut.canvas, BELLY_HUE[color]);
-                mat.userData.belly = cut.belly;
+                const map = recolorBelly(cut.canvas, BELLY_HUE[color]);
+                mat.map = map;
+                mat.userData.belly = map.userData.belly || cut.belly;
                 mat.needsUpdate = true;
             }
         }));
