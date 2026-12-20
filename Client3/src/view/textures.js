@@ -375,6 +375,13 @@ const RANK_FILE = {
 const CARD_COLORS = ['red', 'yellow', 'green', 'blue'];
 const BELLY_HUE = { red: 4, yellow: 48, green: 128, blue: 222 };
 
+// Hand-painted cloth. Red stays the master and is recolored at runtime.
+const PAINTED = {
+    '6': { yellow: 'rank-6-yellow.jpg', green: 'rank-6-green.jpg', blue: 'rank-6-blue.jpg' },
+    '7': { yellow: 'rank-7-yellow.jpg', green: 'rank-7-green.jpg', blue: 'rank-7-blue.jpg' },
+    queen: { yellow: 'rank-queen-yellow.jpg', green: 'rank-queen-green.jpg', blue: 'rank-queen-blue.jpg' },
+};
+
 function blankMaterial() {
     const mat = new THREE.SpriteMaterial({
         transparent: true,
@@ -900,18 +907,42 @@ function loadImage(file) {
     });
 }
 
+function spriteFromCut(cut) {
+    const tex = new THREE.CanvasTexture(cut.canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.magFilter = THREE.NearestFilter;
+    tex.minFilter = THREE.NearestFilter;
+    tex.generateMipmaps = false;
+    tex.userData = { belly: cut.belly };
+    return tex;
+}
+
+function assignUnit(color, rank, map, fallbackBelly) {
+    const mat = materialFor(color, rank);
+    mat.map = map;
+    mat.userData.belly = map.userData.belly || fallbackBelly;
+    mat.needsUpdate = true;
+}
+
 export function loadUnitArt() {
     const jobs = [];
     for (const [rank, file] of Object.entries(RANK_FILE)) {
         jobs.push(loadImage(file).then((img) => {
             const cut = keyBackground(img);
+            const painted = PAINTED[rank] || {};
+            const colorJobs = [];
             for (const color of CARD_COLORS) {
-                const mat = materialFor(color, rank);
-                const map = recolorBelly(cut.canvas, BELLY_HUE[color]);
-                mat.map = map;
-                mat.userData.belly = map.userData.belly || cut.belly;
-                mat.needsUpdate = true;
+                const paintedFile = painted[color];
+                if (!paintedFile) {
+                    assignUnit(color, rank, recolorBelly(cut.canvas, BELLY_HUE[color]), cut.belly);
+                    continue;
+                }
+                colorJobs.push(loadImage(paintedFile).then((paintedImg) => {
+                    const paintedCut = keyBackground(paintedImg);
+                    assignUnit(color, rank, spriteFromCut(paintedCut), paintedCut.belly);
+                }));
             }
+            return Promise.all(colorJobs);
         }));
     }
     return Promise.all(jobs);
