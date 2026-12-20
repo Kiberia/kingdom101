@@ -379,6 +379,7 @@ const BELLY_HUE = { red: 4, yellow: 48, green: 128, blue: 222 };
 const PAINTED = {
     '6': { yellow: 'rank-6-yellow.jpg', green: 'rank-6-green.jpg', blue: 'rank-6-blue.jpg' },
     '7': { yellow: 'rank-7-yellow.jpg', green: 'rank-7-green.jpg', blue: 'rank-7-blue.jpg' },
+    '8': { yellow: 'rank-8-yellow.jpg', green: 'rank-8-green.jpg', blue: 'rank-8-blue.jpg' },
     queen: { yellow: 'rank-queen-yellow.jpg', green: 'rank-queen-green.jpg', blue: 'rank-queen-blue.jpg' },
 };
 
